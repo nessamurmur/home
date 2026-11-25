@@ -6,9 +6,8 @@ Cross-machine setup and context for every AI agent nessamurmur works with. **Thi
 - `README.md`: "What I'm working on" is the single place for current focus. When focus changes, update it and its _Last updated_ date. Don't duplicate status into `global/AGENTS.md`.
 - `bootstrap.sh`: idempotent machine setup for agents. Safe on headless servers. Personal terminal setup stays in [dotfiles](https://github.com/nessamurmur/dotfiles).
 
-Verify changes to `bootstrap.sh` against a throwaway home and inspect what it made:
+Verify changes with the `verify-home` skill at `.claude/skills/verify-home/` (plain markdown plus one script, so any agent can use it). It runs `bootstrap.sh` in throwaway homes and checks the docs' factual claims:
 
 ```sh
-HOME=$(mktemp -d) ./bootstrap.sh --no-plugins   # links only
-HOME=$(mktemp -d) PATH=/usr/bin:/bin ./bootstrap.sh   # also the pstack clone, without touching your real Claude plugins
+.claude/skills/verify-home/verify.sh   # exit code = number of failed claims; evidence in ~/.local/state/verify-home/
 ```
