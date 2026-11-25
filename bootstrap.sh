@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Idempotent agent setup. Run from the checkout you intend to keep (not a temporary worktree):
+# the links point back into it.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+plugins=1
+[[ "${1-}" == "--no-plugins" ]] && plugins=0
+
+link() { # link <source in repo> <target>
+  local src="$repo/$1" dst="$2"
+  mkdir -p "$(dirname "$dst")"
+  if [[ -L "$dst" && "$(readlink "$dst")" == "$src" ]]; then
+    echo "ok      $dst"; return
+  fi
+  if [[ -e "$dst" || -L "$dst" ]]; then
+    mv "$dst" "$dst.bak.$(date +%s)"; echo "backup  $dst"
+  fi
+  ln -s "$src" "$dst"; echo "linked  $dst -> $src"
+}
+
+link global/AGENTS.md "$HOME/.claude/CLAUDE.md"
+link global/AGENTS.md "$HOME/.codex/AGENTS.md"
+link global/AGENTS.md "$HOME/.config/opencode/AGENTS.md"
+# Hermes has no global instructions file (SOUL.md is persona only); it reads project AGENTS.md.
+
+if (( plugins )); then
+  # Shared read-only pstack copy that any harness can read skills from (see global/pstack.md).
+  share="$HOME/.local/share/cursor-plugins"
+  if [[ -d "$share/.git" ]]; then
+    git -C "$share" pull --quiet --ff-only && echo "updated $share"
+  else
+    git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "$share"
+    git -C "$share" sparse-checkout set pstack
+    echo "cloned  $share"
+  fi
+fi
+
+if (( plugins )) && command -v claude >/dev/null; then
+  claude plugin marketplace list 2>/dev/null | grep -q cursor-plugins \
+    || claude plugin marketplace add cursor/plugins
+  claude plugin list 2>/dev/null | grep -q 'pstack@cursor-plugins' \
+    || claude plugin install pstack@cursor-plugins
+fi
