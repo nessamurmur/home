@@ -1,0 +1,31 @@
+# home
+
+My cross-machine home base for AI coding agents: shared context, plugins and setup that every agent on every machine should have. I'm learning in the open, so it's public.
+
+## What I'm working on
+
+_Last updated: November 2026_
+
+**This repo.** I'm working out how to give every agent I use the same context, principles and tools on every machine I use, without one giant prompt.
+
+**[Daggerheart Demiplane Importer](https://github.com/nessamurmur/daggerheart-demiplane-importer).** A Foundry VTT module that imports Demiplane PDFs into the Daggerheart system. I'm getting the open PRs proven out and merged. Alongside that, I'm working with a tech-lead bot to set up an environment where agents can verify changes end to end.
+
+**[Nimble](https://github.com/Nimble-Co/FoundryVTT-Nimble).** A tabletop RPG I'm invested in. I'm picking up about one ticket a week on its Foundry system, working hands-on with an agent.
+
+**Next up: [Grow Assist](https://github.com/nessamurmur/grow_assist).** An early LangChain experiment I want to revive as a production web app. It will help home growers tune their indoor grow environments from their equipment's sensor data.
+
+**Learning:** how to let agents work more on their own while still proving their work, through verification skills, layered testing, and agents that show their evidence to the humans checking them.
+
+The wider version is on my [/now page](https://blog.nessajane.tech/now/now/).
+
+## Setup
+
+```sh
+git clone https://github.com/nessamurmur/home ~/code/home && ~/code/home/bootstrap.sh
+# or ~/orca/projects/home when Orca is orchestrating agents
+```
+
+- [`global/AGENTS.md`](global/AGENTS.md): how I work. Linked into Claude Code (`~/.claude/CLAUDE.md`), Codex (`~/.codex/AGENTS.md`) and OpenCode (`~/.config/opencode/AGENTS.md`). Hermes has no global instructions file, so it only sees project `AGENTS.md` files. Cursor keeps its user rules in its settings.
+- [`global/pstack.md`](global/pstack.md): how any agent finds and installs [pstack](https://github.com/cursor/plugins/tree/main/pstack).
+- [`bootstrap.sh`](bootstrap.sh): links the context file, keeps a local pstack copy, and installs pstack for Claude Code. Safe to re-run.
+- Machines I sit at also get my [dotfiles](https://github.com/nessamurmur/dotfiles).
