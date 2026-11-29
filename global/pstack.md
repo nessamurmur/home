@@ -39,7 +39,12 @@ giggle-stack needs the official `pstack` plugin and `cursor-team-kit`. cursor-te
 
 Import the giggle-stack repo as a Team Marketplace on Cursor Teams or Enterprise. `bootstrap.sh` can't do this step. The steps are in the [giggle-stack README](https://github.com/nessamurmur/giggle-stack#install).
 
-**Local copy (any other harness).** `bootstrap.sh` keeps a read-only shallow sparse clone at `~/.local/share/cursor-plugins/giggle-stack`, next to the pstack copy. The skill is `giggle-stack/skills/giggle-mode/SKILL.md` inside it. It finds the `setup-pstack` skill in the pstack copy and reads `../poteto-mode/SKILL.md` from there. The giggle-stack repo ships no Claude Code plugin. If the copy is missing, any agent can make it:
+**Local copy (any other harness).** `bootstrap.sh` keeps a read-only shallow sparse clone at `~/.local/share/cursor-plugins/giggle-stack`, inside the pstack copy. The skill is at `~/.local/share/cursor-plugins/giggle-stack/giggle-stack/skills/giggle-mode/SKILL.md`. It finds the `setup-pstack` skill in the pstack copy and reads `../poteto-mode/SKILL.md` from there. The giggle-stack repo ships no Claude Code plugin. If the copy is missing, any agent can make it.
+
+The pstack copy must exist first. Its clone needs `~/.local/share/cursor-plugins` to be missing or empty, so making the giggle-stack copy first makes the pstack clone and `bootstrap.sh` fail.
+
+1. If `~/.local/share/cursor-plugins/pstack` is missing, run the two commands in the pstack section above.
+2. Make the giggle-stack copy:
 
 ```sh
 git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack ~/.local/share/cursor-plugins/giggle-stack
