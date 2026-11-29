@@ -34,6 +34,14 @@ if (( plugins )); then
     git -C "$share" sparse-checkout set pstack
     echo "cloned  $share"
   fi
+  giggle="$share/giggle-stack"
+  if [[ -d "$giggle/.git" ]]; then
+    git -C "$giggle" pull --quiet --ff-only && echo "updated $giggle"
+  else
+    git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$giggle"
+    git -C "$giggle" sparse-checkout set giggle-stack
+    echo "cloned  $giggle"
+  fi
 fi
 
 if (( plugins )) && command -v claude >/dev/null; then
