@@ -37,17 +37,20 @@ giggle-stack needs the official `pstack` plugin and `cursor-team-kit`. cursor-te
 /add-plugin cursor-team-kit
 ```
 
-Import the giggle-stack repo as a Team Marketplace on Cursor Teams or Enterprise. The steps are in the [giggle-stack README](https://github.com/nessamurmur/giggle-stack#install).
+Import the giggle-stack repo as a Team Marketplace on Cursor Teams or Enterprise. `bootstrap.sh` can't do this step. The steps are in the [giggle-stack README](https://github.com/nessamurmur/giggle-stack#install).
 
-**Any other harness.** Make a shallow clone of that repo, or a sparse checkout of the `giggle-stack` directory. The skill in the repository is `giggle-stack/skills/giggle-mode/SKILL.md`. It finds the `setup-pstack` skill in the pstack copy and reads `../poteto-mode/SKILL.md` from there. The giggle-stack repo ships no Claude Code plugin.
+**Local copy (any other harness).** `bootstrap.sh` keeps a read-only shallow sparse clone at `~/.local/share/cursor-plugins/giggle-stack`, inside the pstack copy. The skill is at `~/.local/share/cursor-plugins/giggle-stack/giggle-stack/skills/giggle-mode/SKILL.md`. It finds the `setup-pstack` skill in the pstack copy and reads `../poteto-mode/SKILL.md` from there. The giggle-stack repo ships no Claude Code plugin. If the copy is missing, any agent can make it.
+
+The pstack copy must exist first. Its clone needs `~/.local/share/cursor-plugins` to be missing or empty, so making the giggle-stack copy first makes the pstack clone and `bootstrap.sh` fail.
+
+1. If `~/.local/share/cursor-plugins/pstack` is missing, run the two commands in the pstack section above.
+2. Make the giggle-stack copy:
 
 ```sh
-git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack
-git -C giggle-stack sparse-checkout set giggle-stack
+git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack ~/.local/share/cursor-plugins/giggle-stack
+git -C ~/.local/share/cursor-plugins/giggle-stack sparse-checkout set giggle-stack
 ```
-
-Those commands write the skill to `giggle-stack/giggle-stack/skills/giggle-mode/SKILL.md`.
 
 ## Entering giggle-mode
 
-In a harness with slash commands I'll type `/giggle-mode`. If your harness has no slash commands, read `giggle-stack/skills/giggle-mode/SKILL.md` from the clone root and follow it.
+In a harness with slash commands I'll type `/giggle-mode`. If your harness has no slash commands, read `giggle-stack/skills/giggle-mode/SKILL.md` from the local copy and follow it.
