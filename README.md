@@ -24,7 +24,6 @@ The wider version is on my [/now page](https://blog.nessajane.tech/now/now/).
 
 ```sh
 git clone https://github.com/nessamurmur/home ~/code/home && ~/code/home/bootstrap.sh
-# or ~/orca/projects/home when Orca is orchestrating agents
 ```
 
 - [`global/AGENTS.md`](global/AGENTS.md): how I work. Linked into Claude Code (`~/.claude/CLAUDE.md`), Codex (`~/.codex/AGENTS.md`) and OpenCode (`~/.config/opencode/AGENTS.md`). Hermes has no global instructions file, so it only sees project `AGENTS.md` files. Cursor keeps its user rules in its settings.
