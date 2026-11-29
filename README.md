@@ -12,7 +12,9 @@ _Last updated: November 2026_
 
 **[Nimble](https://github.com/Nimble-Co/FoundryVTT-Nimble).** A tabletop RPG I'm invested in. I'm picking up about one ticket a week on its Foundry system, working hands-on with an agent.
 
-**Next up: [Grow Assist](https://github.com/nessamurmur/grow_assist).** An early LangChain experiment I want to revive as a production web app. It will help home growers tune their indoor grow environments from their equipment's sensor data.
+**[Grow Assist](https://github.com/nessamurmur/grow_assist).** Reviving an early LangChain experiment as a production web app that helps home growers tune indoor grow environments from their sensor data. CSV upload is live; accessibility and contrast checks run in CI.
+
+**[My digital garden](https://blog.nessajane.tech).** Just shipped a quieter redesign with a short-post feed, Asides, so I can post here instead of on social media.
 
 **Learning:** how to let agents work more on their own while still proving their work, through verification skills, layered testing, and agents that show their evidence to the humans checking them.
 
