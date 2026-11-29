@@ -4,7 +4,7 @@ My cross-machine home base for AI coding agents: shared context, plugins and set
 
 ## What I'm working on
 
-_Last updated: November 28, 2026_
+_Last updated: November 2026_
 
 **This repo.** I'm working out how to give every agent I use the same context, principles and tools on every machine I use, without one giant prompt.
 
