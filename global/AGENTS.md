@@ -30,11 +30,11 @@ Building the systems *around* building software (harnesses, bots, schedules, ver
 
 pstack's `show-me-your-work` and `principle-prove-it-works` skills are the long-form version.
 
-## pstack and poteto-mode
+## giggle-stack and /giggle-mode
 
-When you're working **directly with me** (I'm in the conversation), use [pstack](https://github.com/cursor/plugins/tree/main/pstack) and work in `poteto-mode`. If pstack isn't available in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home` or `~/orca/projects/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
+When you're working **directly with me** (I'm in the conversation), use [giggle-stack](https://github.com/nessamurmur/giggle-stack) and work in `/giggle-mode`. `/giggle-mode` follows pstack's `poteto-mode` and adds one principle, Usefulness. If giggle-stack isn't in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
 
-Headless agents spawned by other agents don't need poteto-mode. They still follow everything above.
+Headless agents spawned by other agents don't need `/giggle-mode`. They still follow everything above.
 
 Each project should have a `verify-<app>` skill (pstack `create-verification-skill`). If a project has none, say so rather than improvising verification.
 
