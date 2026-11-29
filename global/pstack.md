@@ -50,4 +50,4 @@ Those commands write the skill to `giggle-stack/giggle-stack/skills/giggle-mode/
 
 ## Entering giggle-mode
 
-In a harness with slash commands I'll type `/giggle-mode`. If your harness has no slash commands, read `giggle-stack/skills/giggle-mode/SKILL.md` and follow it.
+In a harness with slash commands I'll type `/giggle-mode`. If your harness has no slash commands, read `giggle-stack/skills/giggle-mode/SKILL.md` from the clone root and follow it.
