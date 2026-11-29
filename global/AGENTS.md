@@ -32,7 +32,7 @@ pstack's `show-me-your-work` and `principle-prove-it-works` skills are the long-
 
 ## pstack and poteto-mode
 
-When you're working **directly with me** (I'm in the conversation), use [pstack](https://github.com/cursor/plugins/tree/main/pstack) and work in `poteto-mode`. If pstack isn't available in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home` or `~/orca/projects/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
+When you're working **directly with me** (I'm in the conversation), use [pstack](https://github.com/cursor/plugins/tree/main/pstack) and work in `poteto-mode`. If pstack isn't available in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
 
 Headless agents spawned by other agents don't need poteto-mode. They still follow everything above.
 
