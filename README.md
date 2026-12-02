@@ -14,11 +14,11 @@ _Last updated: December 2026_
 
 **[Grow Assist](https://github.com/nessamurmur/grow_assist).** Reviving an early LangChain experiment as a production web app that helps home growers tune indoor grow environments from their sensor data. CSV upload is live; accessibility and contrast checks run in CI.
 
-**[My digital garden](https://blog.nessajane.tech).** A quieter redesign with a short-post feed, Asides, so I can post here instead of on social media. The current focus is searchability and growth: a sitemap, `robots.txt`, per-note tags and a favicon. The source is on [GitLab](https://gitlab.com/nessamurmur/nopainnojane.gitlab.io), not GitHub, so changes there are merge requests.
+**[My digital garden](https://blog.nessajane.tech).** Where I share ideas and learn in the open. It also has a short-post feed, Asides, so I can post here instead of on social media. The source is on [GitLab](https://gitlab.com/nessamurmur/nopainnojane.gitlab.io), not GitHub, so changes there are merge requests.
 
 **[giggle-stack](https://github.com/nessamurmur/giggle-stack).** My plugin of agent skills. It includes a skill for writing PR descriptions and one for recording narrated verification videos of a change.
 
-**Next up:** the digital garden's searchability work, then fixing click marks that occasionally drift in giggle-stack's verification videos.
+**Next up:** making the click marks in giggle-stack's verification videos stay in sync every time.
 
 **Learning:** how to let agents work more on their own while still proving their work, through verification skills, layered testing, and agents that show their evidence to the humans checking them.
 
