@@ -57,6 +57,7 @@ Project-specific context lives in each project's repo. For what I'm focused on r
 |---|---|
 | [daggerheart-demiplane-importer](https://github.com/nessamurmur/daggerheart-demiplane-importer) | Foundry VTT module: imports Demiplane PDFs into the Daggerheart system |
 | [grow_assist](https://github.com/nessamurmur/grow_assist) | Web app that helps home cannabis growers tune indoor environments from grow-equipment sensor data |
+| [nopainnojane.gitlab.io](https://gitlab.com/nessamurmur/nopainnojane.gitlab.io) | My digital garden at [blog.nessajane.tech](https://blog.nessajane.tech): a Python static site generator. It lives on GitLab, so changes go through merge requests there, not GitHub PRs |
 | [FoundryVTT-Nimble](https://github.com/nessamurmur/FoundryVTT-Nimble) | My fork of [Nimble-Co/FoundryVTT-Nimble](https://github.com/Nimble-Co/FoundryVTT-Nimble), the Foundry system for Nimble |
 
 **Nimble workflow:** clone my fork and add the org repo as `upstream`. Before branching, sync `main` from `upstream/main`. Open PRs from the fork against upstream, and follow the maintainers' conventions.
