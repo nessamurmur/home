@@ -4,7 +4,7 @@ My cross-machine home base for AI coding agents: shared context, plugins and set
 
 ## What I'm working on
 
-_Last updated: November 2026_
+_Last updated: December 2026_
 
 **This repo.** I'm working out how to give every agent I use the same context, principles and tools on every machine I use, without one giant prompt.
 
@@ -14,7 +14,11 @@ _Last updated: November 2026_
 
 **[Grow Assist](https://github.com/nessamurmur/grow_assist).** Reviving an early LangChain experiment as a production web app that helps home growers tune indoor grow environments from their sensor data. CSV upload is live; accessibility and contrast checks run in CI.
 
-**[My digital garden](https://blog.nessajane.tech).** Just shipped a quieter redesign with a short-post feed, Asides, so I can post here instead of on social media.
+**[My digital garden](https://blog.nessajane.tech).** A quieter redesign with a short-post feed, Asides, just shipped, so I can post here instead of on social media. This week is about searchability and growth: a sitemap, `robots.txt`, per-note tags and a favicon. The source is on [GitLab](https://gitlab.com/nessamurmur/nopainnojane.gitlab.io), not GitHub, so changes there are merge requests.
+
+**[giggle-stack](https://github.com/nessamurmur/giggle-stack).** My plugin of agent skills. It now has a skill for writing PR descriptions and one for recording narrated verification videos of a change.
+
+**Next up:** the digital garden's searchability work, then fixing click marks that occasionally drift in giggle-stack's verification videos.
 
 **Learning:** how to let agents work more on their own while still proving their work, through verification skills, layered testing, and agents that show their evidence to the humans checking them.
 
