@@ -12,7 +12,7 @@
 ## How to get to it (user POV)
 
 - `./bootstrap.sh` (without `--no-plugins`).
-- By hand, using the two `git` commands in `global/pstack.md`.
+- By hand, using the two `git` commands in the pstack section of `global/pstack.md`.
 
 ## Driving it with verify.sh
 
@@ -21,10 +21,10 @@ Preconditions:
 - `verify.sh doctor` passes, including `claude hidden under PATH=/usr/bin:/bin`.
 - Network access to github.com.
 
-- **First run.** Run `.claude/skills/verify-home/verify.sh pstack`. It runs bootstrap in a throwaway HOME with `PATH=/usr/bin:/bin`, and with `GIT_CONFIG_GLOBAL` and `XDG_CONFIG_HOME` inside that HOME. You should see `PASS  pstack: first run exit 0` and `PASS  pstack: reported clone`.
+- **First run.** Run `.claude/skills/verify-home/verify.sh pstack`. It runs bootstrap in a throwaway HOME with `PATH=/usr/bin:/bin`, `LC_ALL=C`, and a git config file inside that HOME. You should see `PASS  pstack: first run exit 0` and `PASS  pstack: reported clone`.
 - **Sparse.** `git sparse-checkout list` in the clone prints exactly `pstack`. You should see `PASS  pstack: sparse checkout is exactly 'pstack'`.
 - **Layout.** At least one `pstack/skills/<name>/SKILL.md` exists, and `skills/poteto-mode/SKILL.md` exists. You should see `PASS  pstack: <n> skills ...` and `PASS  pstack: poteto-mode skill present`.
-- **Update.** It runs bootstrap again in the same HOME. The output has `updated <share>`. You should see `PASS  pstack: second run updated in place`.
+- **Update.** It steps the clone back one commit, then runs bootstrap again in the same HOME. The output has `updated <share>`, and `HEAD` is the tip from before that step. You should see `PASS  pstack: second run exit 0` and `PASS  pstack: second run updated in place`.
 - **Scanner.** The same full run installs gitleaks, `gitleaks version` prints `8.30.1`, and the second run prints `ok      gitleaks`. You should see `PASS  pstack: pinned scanner installed`, `PASS  pstack: scanner version is 8.30.1`, and `PASS  pstack: second run left the scanner in place`.
 - **Proof.** Look in the evidence dir: `pstack-run1.txt`, `pstack-run2.txt`, and `pstack-skills.txt` (the skill list).
 

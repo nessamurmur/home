@@ -343,7 +343,7 @@ say "ok chain-repo-hooks"
 
 # xdg-config-unchanged: verify.sh must not let bootstrap write an inherited git config.
 if awk '
-  /\$repo\/bootstrap\.sh/ && $0 !~ /GIT_CONFIG_GLOBAL/ && $0 !~ /-x / { found = 1 }
+  /\$repo\/bootstrap\.sh/ && $0 !~ /GIT_CONFIG_GLOBAL/ && $0 !~ /isolated / && $0 !~ /-x / { found = 1 }
   END { exit (found ? 0 : 1) }
 ' "$repo/.claude/skills/verify-home/verify.sh"; then
   bad "xdg-config-unchanged: a bootstrap launch is not isolated"

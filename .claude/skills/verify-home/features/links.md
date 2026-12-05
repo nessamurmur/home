@@ -15,7 +15,7 @@ A person runs `bootstrap.sh` on a machine, and afterwards Claude Code, Codex and
 ## How to get to it (user POV)
 
 - `./bootstrap.sh --no-plugins`, for links only.
-- `./bootstrap.sh`, which makes the same links and then the plugin steps (see [pstack](./pstack.md)).
+- `./bootstrap.sh`, which makes the same links and then the plugin steps (see [pstack](./pstack.md) and [giggle-stack](./giggle.md)).
 
 ## Driving it with verify.sh
 
