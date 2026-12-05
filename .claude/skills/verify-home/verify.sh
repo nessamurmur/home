@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|docs|all]
+# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|all]
 # Evidence goes to $VERIFY_HOME_OUT, default ~/.local/state/verify-home/<timestamp>. Exit code = number of FAILs.
 set -uo pipefail
 
@@ -74,6 +74,71 @@ pstack() {
     || fail "pstack: second run did not report 'updated'"
 }
 
+# Claim (README, global/pstack.md): bootstrap keeps a sparse giggle-stack clone at
+# ~/.local/share/cursor-plugins/giggle-stack, inside the pstack checkout, and only after
+# that checkout exists. Re-runs update it. Creating it first makes the pstack clone fail.
+giggle() {
+  echo "== giggle (network: clones github.com/cursor/plugins and github.com/nessamurmur/giggle-stack)" | tee -a "$out/summary.txt"
+  local h="$scratch/giggle-home" share giggle p_line g_line
+  share="$h/.local/share/cursor-plugins"
+  giggle="$share/giggle-stack"
+  p_line=$(grep -n 'https://github.com/cursor/plugins ' "$repo/bootstrap.sh" | head -1 | cut -d: -f1)
+  g_line=$(grep -n 'https://github.com/nessamurmur/giggle-stack ' "$repo/bootstrap.sh" | head -1 | cut -d: -f1)
+  if [[ -n "$p_line" && -n "$g_line" && "$p_line" -lt "$g_line" ]]; then
+    pass "giggle: bootstrap clones pstack before giggle-stack"
+  else
+    fail "giggle: bootstrap clones giggle-stack before pstack (pstack line ${p_line:-missing}, giggle line ${g_line:-missing})"
+  fi
+  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-run1.txt" 2>&1 \
+    && pass "giggle: first run exit 0" || fail "giggle: first run exit $? (see giggle-run1.txt)"
+  grep -q "^cloned  $giggle" "$out/giggle-run1.txt" && pass "giggle: reported clone" || fail "giggle: no 'cloned' line"
+  [[ "$(git -C "$giggle" sparse-checkout list 2>/dev/null)" == "giggle-stack" ]] \
+    && pass "giggle: sparse checkout is exactly 'giggle-stack'" || fail "giggle: sparse checkout is not 'giggle-stack'"
+  [[ -f "$giggle/giggle-stack/skills/giggle-mode/SKILL.md" ]] \
+    && pass "giggle: giggle-stack/skills/giggle-mode/SKILL.md present" \
+    || fail "giggle: giggle-stack/skills/giggle-mode/SKILL.md missing"
+  if [[ -d "$share/.git" && -d "$share/pstack" && -d "$giggle/.git" ]]; then
+    pass "giggle: pstack copy is present with the giggle-stack copy"
+  else
+    fail "giggle: pstack copy is not present with the giggle-stack copy"
+  fi
+  local second=0
+  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-run2.txt" 2>&1 || second=$?
+  if [[ "$second" -eq 0 ]]; then
+    pass "giggle: second run exit 0"
+  else
+    fail "giggle: second run exit $second (see giggle-run2.txt)"
+  fi
+  if [[ "$second" -eq 0 ]] && grep -q "^updated $giggle" "$out/giggle-run2.txt"; then
+    pass "giggle: second run updated in place"
+  else
+    fail "giggle: second run did not update in place"
+  fi
+
+  # Wrong order: the giggle-stack clone exists and the pstack checkout does not.
+  local bad="$scratch/giggle-order-home" bad_share bad_giggle
+  bad_share="$bad/.local/share/cursor-plugins"
+  bad_giggle="$bad_share/giggle-stack"
+  mkdir -p "$bad_share"
+  if ! git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$bad_giggle" >"$out/giggle-order-seed.txt" 2>&1 \
+    || ! git -C "$bad_giggle" sparse-checkout set giggle-stack >>"$out/giggle-order-seed.txt" 2>&1; then
+    fail "giggle: could not seed a giggle-stack copy before pstack (see giggle-order-seed.txt)"
+    return
+  fi
+  if HOME="$bad" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-order.txt" 2>&1; then
+    fail "giggle: wrong order (giggle-stack before pstack) was accepted"
+  elif grep -q 'already exists and is not an empty directory' "$out/giggle-order.txt"; then
+    pass "giggle: wrong order (giggle-stack before pstack) makes bootstrap fail"
+  else
+    fail "giggle: wrong order failed without the existing-directory clone error (see giggle-order.txt)"
+  fi
+  if [[ -d "$bad_share/.git" ]]; then
+    fail "giggle: pstack copy was created after giggle-stack"
+  else
+    pass "giggle: pstack copy stays absent when giggle-stack is created first"
+  fi
+}
+
 # Claims in the docs themselves: every markdown link resolves, and "What I'm working on" is current.
 docs() {
   echo "== docs (network: fetches every http link)" | tee -a "$out/summary.txt"
@@ -107,9 +172,10 @@ case "${1:-all}" in
   doctor) doctor ;;
   links) doctor; links ;;
   pstack) doctor; pstack ;;
+  giggle) doctor; giggle ;;
   docs) doctor; docs ;;
-  all) doctor; links; pstack; docs ;;
-  *) echo "usage: $0 [doctor|links|pstack|docs|all]" >&2; exit 2 ;;
+  all) doctor; links; pstack; giggle; docs ;;
+  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|all]" >&2; exit 2 ;;
 esac
 
 fails=$(grep -c '^FAIL' "$out/summary.txt")

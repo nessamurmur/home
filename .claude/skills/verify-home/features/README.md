@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the facts the home repo st
 
 - Run from the root of a checkout of this repo.
 - `verify.sh doctor` passes.
-- `links` needs nothing else. `pstack` and `docs` need the network.
+- `links` needs nothing else. `pstack`, `giggle` and `docs` need the network.
 - Never point a check at your real `HOME`. `verify.sh` always makes a throwaway one.
 
 ## Driving conventions
@@ -30,4 +30,5 @@ Each feature file starts with an H1 title and one paragraph describing the claim
 
 - [Context links](./links.md): bootstrap links `global/AGENTS.md` into each harness, backs up what was there, and is safe to re-run.
 - [pstack local copy](./pstack.md): bootstrap keeps a sparse, updatable pstack clone where `global/pstack.md` says it is.
+- [giggle-stack local copy](./giggle.md): bootstrap keeps a sparse giggle-stack clone inside that checkout, and only after the pstack copy exists.
 - [Doc facts](./docs.md): every markdown link in the docs resolves, and "What I'm working on" is current.

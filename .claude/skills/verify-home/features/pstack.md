@@ -11,7 +11,7 @@
 ## How to get to it (user POV)
 
 - `./bootstrap.sh` (without `--no-plugins`).
-- By hand, using the two `git` commands in `global/pstack.md`.
+- By hand, using the two `git` commands in the pstack section of `global/pstack.md`.
 
 ## Driving it with verify.sh
 
