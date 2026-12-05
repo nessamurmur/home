@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|all]
+# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|all]
 # Evidence goes to $VERIFY_HOME_OUT, default ~/.local/state/verify-home/<timestamp>. Exit code = number of FAILs.
 set -uo pipefail
 
@@ -22,6 +22,23 @@ isolated() { # isolated <home> <command...>
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_COUNT=0 XDG_CONFIG_HOME="$home/.config" \
     "$@"
+}
+
+# Move a clone one commit behind its tip. Prints that tip. A later pull must return to it.
+stale_copy() { # stale_copy <home> <git-dir>
+  local home="$1" dir="$2" tip
+  isolated "$home" git -C "$dir" fetch --deepen=1 origin >/dev/null 2>&1 || return 1
+  tip=$(isolated "$home" git -C "$dir" rev-parse HEAD) || return 1
+  isolated "$home" git -C "$dir" reset --hard HEAD~1 >/dev/null 2>&1 || return 1
+  printf '%s\n' "$tip"
+}
+
+# True when transcript records a clone of $earlier before a clone of $later.
+clone_order() { # clone_order <transcript> <earlier-path> <later-path>
+  local file="$1" earlier="$2" later="$3" a b
+  a=$(grep -n "^cloned  ${earlier}$" "$file" | head -1 | cut -d: -f1)
+  b=$(grep -n "^cloned  ${later}$" "$file" | head -1 | cut -d: -f1)
+  [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]]
 }
 
 doctor() {
@@ -67,7 +84,7 @@ pstack() {
   echo "== pstack (network: clones github.com/cursor/plugins)" | tee -a "$out/summary.txt"
   local h="$scratch/home-pstack" share
   share="$h/.local/share/cursor-plugins"
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/pstack-run1.txt" 2>&1 \
+  isolated "$h" "$repo/bootstrap.sh" >"$out/pstack-run1.txt" 2>&1 \
     && pass "pstack: first run exit 0" || fail "pstack: first run exit $? (see pstack-run1.txt)"
   grep -q "^cloned  $share" "$out/pstack-run1.txt" && pass "pstack: reported clone" || fail "pstack: no 'cloned' line"
   [[ "$(git -C "$share" sparse-checkout list 2>/dev/null)" == "pstack" ]] \
@@ -78,10 +95,24 @@ pstack() {
   [[ -f "$share/pstack/skills/poteto-mode/SKILL.md" ]] && pass "pstack: poteto-mode skill present" \
     || fail "pstack: skills/poteto-mode/SKILL.md missing (global/pstack.md points there)"
   ls "$share/pstack/skills" >"$out/pstack-skills.txt" 2>&1
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/pstack-run2.txt" 2>&1 \
-    && pass "pstack: second run exit 0" || fail "pstack: second run exit $?"
-  grep -q "^updated $share" "$out/pstack-run2.txt" && pass "pstack: second run updated in place" \
-    || fail "pstack: second run did not report 'updated'"
+  local tip="" second=0 after=""
+  if ! tip=$(stale_copy "$h" "$share"); then
+    fail "pstack: could not step the clone back one commit"
+    second=1
+  else
+    isolated "$h" "$repo/bootstrap.sh" >"$out/pstack-run2.txt" 2>&1 || second=$?
+  fi
+  after=$(isolated "$h" git -C "$share" rev-parse HEAD 2>/dev/null || true)
+  if [[ "$second" -eq 0 ]]; then
+    pass "pstack: second run exit 0"
+  else
+    fail "pstack: second run exit $second (see pstack-run2.txt)"
+  fi
+  if [[ "$second" -eq 0 ]] && grep -q "^updated $share" "$out/pstack-run2.txt" && [[ -n "$tip" && "$after" == "$tip" ]]; then
+    pass "pstack: second run updated in place"
+  else
+    fail "pstack: second run did not update in place"
+  fi
 }
 
 # Claim (README, global/pstack.md): bootstrap keeps a sparse giggle-stack clone at
@@ -89,18 +120,16 @@ pstack() {
 # that checkout exists. Re-runs update it. Creating it first makes the pstack clone fail.
 giggle() {
   echo "== giggle (network: clones github.com/cursor/plugins and github.com/nessamurmur/giggle-stack)" | tee -a "$out/summary.txt"
-  local h="$scratch/giggle-home" share giggle p_line g_line
+  local h="$scratch/giggle-home" share giggle
   share="$h/.local/share/cursor-plugins"
   giggle="$share/giggle-stack"
-  p_line=$(grep -n 'https://github.com/cursor/plugins ' "$repo/bootstrap.sh" | head -1 | cut -d: -f1)
-  g_line=$(grep -n 'https://github.com/nessamurmur/giggle-stack ' "$repo/bootstrap.sh" | head -1 | cut -d: -f1)
-  if [[ -n "$p_line" && -n "$g_line" && "$p_line" -lt "$g_line" ]]; then
+  isolated "$h" "$repo/bootstrap.sh" >"$out/giggle-run1.txt" 2>&1 \
+    && pass "giggle: first run exit 0" || fail "giggle: first run exit $? (see giggle-run1.txt)"
+  if clone_order "$out/giggle-run1.txt" "$share" "$giggle"; then
     pass "giggle: bootstrap clones pstack before giggle-stack"
   else
-    fail "giggle: bootstrap clones giggle-stack before pstack (pstack line ${p_line:-missing}, giggle line ${g_line:-missing})"
+    fail "giggle: bootstrap did not clone pstack before giggle-stack"
   fi
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-run1.txt" 2>&1 \
-    && pass "giggle: first run exit 0" || fail "giggle: first run exit $? (see giggle-run1.txt)"
   grep -q "^cloned  $giggle" "$out/giggle-run1.txt" && pass "giggle: reported clone" || fail "giggle: no 'cloned' line"
   [[ "$(git -C "$giggle" sparse-checkout list 2>/dev/null)" == "giggle-stack" ]] \
     && pass "giggle: sparse checkout is exactly 'giggle-stack'" || fail "giggle: sparse checkout is not 'giggle-stack'"
@@ -112,14 +141,20 @@ giggle() {
   else
     fail "giggle: pstack copy is not present with the giggle-stack copy"
   fi
-  local second=0
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-run2.txt" 2>&1 || second=$?
+  local tip="" second=0 after=""
+  if ! tip=$(stale_copy "$h" "$giggle"); then
+    fail "giggle: could not step the clone back one commit"
+    second=1
+  else
+    isolated "$h" "$repo/bootstrap.sh" >"$out/giggle-run2.txt" 2>&1 || second=$?
+  fi
+  after=$(isolated "$h" git -C "$giggle" rev-parse HEAD 2>/dev/null || true)
   if [[ "$second" -eq 0 ]]; then
     pass "giggle: second run exit 0"
   else
     fail "giggle: second run exit $second (see giggle-run2.txt)"
   fi
-  if [[ "$second" -eq 0 ]] && grep -q "^updated $giggle" "$out/giggle-run2.txt"; then
+  if [[ "$second" -eq 0 ]] && grep -q "^updated $giggle" "$out/giggle-run2.txt" && [[ -n "$tip" && "$after" == "$tip" ]]; then
     pass "giggle: second run updated in place"
   else
     fail "giggle: second run did not update in place"
@@ -149,22 +184,57 @@ giggle() {
   fi
 }
 
+# One giggle run under extra environment. The label is the evidence-file slug.
+order_cell() { # order_cell <slug> <pass text> <env assignments...>
+  local slug="$1" text="$2"
+  shift 2
+  local evidence="$scratch/order-env-$slug"
+  mkdir -p "$evidence"
+  if env "$@" VERIFY_HOME_OUT="$evidence" "$repo/.claude/skills/verify-home/verify.sh" giggle >"$out/order-env-$slug.txt" 2>&1; then
+    pass "order-env: $text"
+  else
+    fail "order-env: $text failed (see order-env-$slug.txt)"
+  fi
+}
+
 # The order fixture ignores a caller's gitconfig and locale.
 order-env() {
   echo "== order-env" | tee -a "$out/summary.txt"
-  local hostile="$scratch/order-env-home" evidence="$scratch/order-env-evidence"
-  mkdir -p "$hostile"
-  git config --file "$hostile/.gitconfig" url."ssh://git@github.invalid/".insteadOf "https://github.com/"
-  if HOME="$hostile" LC_ALL=fr_FR.UTF-8 VERIFY_HOME_OUT="$evidence" \
-      "$repo/.claude/skills/verify-home/verify.sh" giggle >"$out/order-env.txt" 2>&1; then
-    pass "order-env: giggle passes with a hostile gitconfig and LC_ALL=fr_FR.UTF-8"
+  local cfg="$scratch/hostile.gitconfig" xdg="$scratch/xdg" hostile="$scratch/order-env-home"
+  git config --file "$cfg" url."ssh://git@github.invalid/".insteadOf "https://github.com/"
+  mkdir -p "$hostile" "$xdg/git"
+  cp "$cfg" "$hostile/.gitconfig"
+  cp "$cfg" "$xdg/git/config"
+  order_cell home "hostile gitconfig leaves the giggle checks green" HOME="$hostile"
+  order_cell xdg "XDG_CONFIG_HOME leaves the giggle checks green" XDG_CONFIG_HOME="$xdg"
+  order_cell git-config-global "GIT_CONFIG_GLOBAL leaves the giggle checks green" GIT_CONFIG_GLOBAL="$cfg"
+  order_cell git-config-system "GIT_CONFIG_SYSTEM leaves the giggle checks green" GIT_CONFIG_SYSTEM="$cfg"
+  order_cell git-config-count "GIT_CONFIG_COUNT leaves the giggle checks green" \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.ssh://git@github.invalid/.insteadof" \
+    GIT_CONFIG_VALUE_0="https://github.com/"
+  if locale -a | grep -qiE '^fr_FR\.(utf8|utf-8)$'; then
+    order_cell locale "giggle passes with LC_ALL=fr_FR.UTF-8" LC_ALL=fr_FR.UTF-8
+    if grep -q 'already exists and is not an empty directory' "$scratch/order-env-locale/giggle-order.txt" 2>/dev/null; then
+      pass "order-env: wrong-order refusal is the C-locale git message"
+    else
+      fail "order-env: wrong-order log is missing the C-locale git message"
+    fi
   else
-    fail "order-env: giggle failed with a hostile gitconfig or a non-C locale (see order-env.txt)"
+    note "order-env: fr_FR.UTF-8 is not installed, so the locale half was not exercised"
   fi
-  if grep -q 'already exists and is not an empty directory' "$evidence/giggle-order.txt" 2>/dev/null; then
-    pass "order-env: wrong-order refusal is the C-locale git message"
+}
+
+# A comment that names a clone URL must not fail the order check.
+comment-order() {
+  echo "== comment-order" | tee -a "$out/summary.txt"
+  local copy="$scratch/comment-repo"
+  cp -a "$repo" "$copy"
+  sed -i 's|^  # Shared read-only pstack copy|  # The giggle-stack copy comes from https://github.com/nessamurmur/giggle-stack and goes inside this one.\n&|' "$copy/bootstrap.sh"
+  if VERIFY_HOME_OUT="$scratch/comment-evidence" "$copy/.claude/skills/verify-home/verify.sh" giggle >"$out/comment-order.txt" 2>&1; then
+    pass "comment-order: a comment that names the giggle-stack URL still passes"
   else
-    fail "order-env: wrong-order log is missing the C-locale git message"
+    fail "comment-order: a comment that names the giggle-stack URL failed giggle (see comment-order.txt)"
   fi
 }
 
@@ -204,8 +274,9 @@ case "${1:-all}" in
   giggle) doctor; giggle ;;
   docs) doctor; docs ;;
   order-env) doctor; order-env ;;
-  all) doctor; links; pstack; giggle; docs; order-env ;;
-  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|all]" >&2; exit 2 ;;
+  comment-order) doctor; comment-order ;;
+  all) doctor; links; pstack; giggle; docs; order-env; comment-order ;;
+  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|comment-order|all]" >&2; exit 2 ;;
 esac
 
 fails=$(grep -c '^FAIL' "$out/summary.txt")
