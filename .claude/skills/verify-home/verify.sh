@@ -14,6 +14,14 @@ pass() { echo "PASS  $*" | tee -a "$out/summary.txt"; }
 fail() { echo "FAIL  $*" | tee -a "$out/summary.txt"; fails=$((fails + 1)); }
 note() { echo "NOTE  $*" | tee -a "$out/summary.txt"; }
 
+# bootstrap writes core.hooksPath with git config --global. Point that write at
+# the throwaway home so an inherited XDG git config is left alone.
+invoke_bootstrap() {
+  local home=$1
+  shift
+  HOME="$home" GIT_CONFIG_GLOBAL="$home/.gitconfig" XDG_CONFIG_HOME="$home/xdg" "$repo/bootstrap.sh" "$@"
+}
+
 doctor() {
   echo "== doctor" | tee -a "$out/summary.txt"
   note "repo $repo @ $(git -C "$repo" rev-parse --short HEAD) ($(git -C "$repo" status --porcelain | wc -l) uncommitted paths)"
@@ -34,9 +42,19 @@ doctor() {
 links() {
   echo "== links" | tee -a "$out/summary.txt"
   local h="$scratch/home-links" src="$repo/global/AGENTS.md" t
-  mkdir -p "$h/.codex" && echo "pre-existing user file" >"$h/.codex/AGENTS.md"
-  HOME="$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run1.txt" 2>&1 \
+  local outside="$scratch/outside-xdg"
+  mkdir -p "$h/.codex" "$outside/git"
+  echo "pre-existing user file" >"$h/.codex/AGENTS.md"
+  printf '[core]\n\thooksPath = /sentinel/hooks\n' >"$outside/git/config"
+  cp "$outside/git/config" "$outside/git/config.before"
+  # The inherited XDG config is the caller's. invoke_bootstrap must not write it.
+  XDG_CONFIG_HOME="$outside" invoke_bootstrap "$h" --no-plugins >"$out/links-run1.txt" 2>&1 \
     && pass "links: first run exit 0" || fail "links: first run exit $? (see links-run1.txt)"
+  if cmp -s "$outside/git/config.before" "$outside/git/config"; then
+    pass "links: caller git config unchanged"
+  else
+    fail "links: caller git config changed"
+  fi
   for t in .claude/CLAUDE.md .codex/AGENTS.md .config/opencode/AGENTS.md; do
     [[ "$(readlink "$h/$t")" == "$src" ]] && pass "links: ~/$t -> global/AGENTS.md" \
       || fail "links: ~/$t is '$(readlink "$h/$t")', want $src"
@@ -44,7 +62,7 @@ links() {
   local bak=("$h"/.codex/AGENTS.md.bak.*)
   [[ -f "${bak[0]}" ]] && grep -q "pre-existing user file" "${bak[0]}" \
     && pass "links: existing ~/.codex/AGENTS.md backed up with its content" || fail "links: no backup of existing file"
-  HOME="$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run2.txt" 2>&1 \
+  invoke_bootstrap "$h" --no-plugins >"$out/links-run2.txt" 2>&1 \
     && pass "links: second run exit 0" || fail "links: second run exit $?"
   if grep -qv '^ok ' "$out/links-run2.txt"; then fail "links: second run changed something (see links-run2.txt)"
   else pass "links: second run printed only 'ok' lines (idempotent)"; fi
@@ -63,7 +81,7 @@ pstack() {
   echo "== pstack (network: clones github.com/cursor/plugins)" | tee -a "$out/summary.txt"
   local h="$scratch/home-pstack" share
   share="$h/.local/share/cursor-plugins"
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/pstack-run1.txt" 2>&1 \
+  PATH=/usr/bin:/bin invoke_bootstrap "$h" >"$out/pstack-run1.txt" 2>&1 \
     && pass "pstack: first run exit 0" || fail "pstack: first run exit $? (see pstack-run1.txt)"
   grep -q "^cloned  $share" "$out/pstack-run1.txt" && pass "pstack: reported clone" || fail "pstack: no 'cloned' line"
   [[ "$(git -C "$share" sparse-checkout list 2>/dev/null)" == "pstack" ]] \
@@ -74,7 +92,7 @@ pstack() {
   [[ -f "$share/pstack/skills/poteto-mode/SKILL.md" ]] && pass "pstack: poteto-mode skill present" \
     || fail "pstack: skills/poteto-mode/SKILL.md missing (global/pstack.md points there)"
   ls "$share/pstack/skills" >"$out/pstack-skills.txt" 2>&1
-  HOME="$h" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/pstack-run2.txt" 2>&1 \
+  PATH=/usr/bin:/bin invoke_bootstrap "$h" >"$out/pstack-run2.txt" 2>&1 \
     && pass "pstack: second run exit 0" || fail "pstack: second run exit $?"
   grep -q "^updated $share" "$out/pstack-run2.txt" && pass "pstack: second run updated in place" \
     || fail "pstack: second run did not report 'updated'"

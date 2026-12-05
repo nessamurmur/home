@@ -21,7 +21,7 @@ Preconditions:
 - `verify.sh doctor` passes, including `claude hidden under PATH=/usr/bin:/bin`.
 - Network access to github.com.
 
-- **First run.** Run `.claude/skills/verify-home/verify.sh pstack`. It runs `HOME=<throwaway> PATH=/usr/bin:/bin bootstrap.sh`. You should see `PASS  pstack: first run exit 0` and `PASS  pstack: reported clone`.
+- **First run.** Run `.claude/skills/verify-home/verify.sh pstack`. It runs bootstrap in a throwaway HOME with `PATH=/usr/bin:/bin`, and with `GIT_CONFIG_GLOBAL` and `XDG_CONFIG_HOME` inside that HOME. You should see `PASS  pstack: first run exit 0` and `PASS  pstack: reported clone`.
 - **Sparse.** `git sparse-checkout list` in the clone prints exactly `pstack`. You should see `PASS  pstack: sparse checkout is exactly 'pstack'`.
 - **Layout.** At least one `pstack/skills/<name>/SKILL.md` exists, and `skills/poteto-mode/SKILL.md` exists. You should see `PASS  pstack: <n> skills ...` and `PASS  pstack: poteto-mode skill present`.
 - **Update.** It runs bootstrap again in the same HOME. The output has `updated <share>`. You should see `PASS  pstack: second run updated in place`.

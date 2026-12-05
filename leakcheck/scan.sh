@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scan a checkout with leakcheck/gitleaks.toml plus the out-of-tree denylist.
-# Hits print as file:line:rule. Exit 0 is clean. Exit 1 is a hit.
+# Hits print as file:line:rule. Exit 0 is clean. Exit 1 is a hit or a scan that did not finish.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,7 +8,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$root/docstage.sh"
 
 usage() {
-  echo "usage: scan.sh --source DIR (--no-git | --range A..B | --new-branch SHA)" >&2
+  echo "usage: scan.sh --source DIR (--no-git | --range A..B | --new-branch SHA [--remote NAME])" >&2
   exit 2
 }
 
@@ -22,7 +22,20 @@ gitleaks_bin() {
 
 check_reasons() {
   local file=$1
+  # Reason text is checked by length, not by a brace interval, so an awk that
+  # treats {n} as literal characters still accepts a real reason line.
   awk '
+    function reason_ok(s,    line, rest, n, c) {
+      line = s
+      sub(/^[[:space:]]*/, "", line)
+      if (index(line, "# reason: ") != 1) return 0
+      rest = substr(line, 11)
+      n = length(rest)
+      if (n < 12) return 0
+      c = substr(rest, 1, 1)
+      if (c ~ /[[:space:]]/) return 0
+      return 1
+    }
     BEGIN { in_al = 0; last = ""; fail = 0 }
     /^[[:space:]]*#/ { last = $0; next }
     /^[[:space:]]*$/ { next }
@@ -35,7 +48,7 @@ check_reasons() {
     /^\[[A-Za-z]/ { in_al = 0; last = $0; next }
     {
       if (in_al && index($0, "\047\047\047") > 0) {
-        if (last !~ /^[[:space:]]*# reason: [^[:space:]].{11,}/) {
+        if (!reason_ok(last)) {
           printf "leak check: %s: allowlist entry needs a # reason: line above %s\n", FILENAME, $0 > "/dev/stderr"
           fail = 1
         }
@@ -227,6 +240,10 @@ run_gitleaks() {
     echo "leak check: run leakcheck/install-gitleaks.sh" >&2
     return 1
   fi
+  if [[ -e "$source/.gitleaksignore" ]]; then
+    echo "leak check: .gitleaksignore is present and would hide findings" >&2
+    return 1
+  fi
   report=$(mktemp)
   cfg=$(mktemp)
   build_config "$cfg"
@@ -236,6 +253,7 @@ run_gitleaks() {
     --config "$cfg"
     --no-banner
     --redact
+    --ignore-gitleaks-allow
     --report-format template
     --report-template "$root/hit.tmpl"
     --report-path "$report"
@@ -255,16 +273,22 @@ run_gitleaks() {
       printf '%s\n' "${line#"$source/"}"
     done <"$report" | sort -u
   fi
-  rm -f "$report" "$cfg"
+  if [[ $status -ne 0 && ! -s "$report" ]]; then
+    echo "leak check: scanner failed ($status)" >&2
+    rm -f "$report" "$cfg"
+    return 1
+  fi
   if [[ $status -gt 1 ]]; then
     echo "leak check: scanner failed ($status)" >&2
+    rm -f "$report" "$cfg"
     return "$status"
   fi
+  rm -f "$report" "$cfg"
   return 0
 }
 
 main() {
-  local source="" mode="" range="" newbranch=""
+  local source="" mode="" range="" newbranch="" remote=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --source)
@@ -279,6 +303,10 @@ main() {
       --new-branch)
         mode=new
         newbranch=$2
+        shift 2
+        ;;
+      --remote)
+        remote=$2
         shift 2
         ;;
       --no-git)
@@ -302,16 +330,21 @@ main() {
     run_gitleaks "$source" "" 1 >>"$hits"
   else
     local commits logopts
+    local -a rev_args=()
     local doc_status=0
+    # --diff-merges=first-parent includes lines that exist only in a merge
+    # resolution. A new branch drops commits already on the destination
+    # remote, and keeps commits that exist only on some other remote.
     if [[ "$mode" == range ]]; then
       commits=$(git -C "$source" rev-list "$range")
-      logopts=$range
-    elif git -C "$source" for-each-ref --format='%(refname)' refs/remotes | grep -q .; then
-      commits=$(git -C "$source" rev-list "$newbranch" --not --remotes)
-      logopts="$newbranch --not --remotes"
+      logopts="--diff-merges=first-parent $range"
     else
-      commits=$(git -C "$source" rev-list "$newbranch")
-      logopts=$newbranch
+      rev_args=("$newbranch")
+      if [[ -n "$remote" && "$remote" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        rev_args+=(--not "--remotes=${remote}")
+      fi
+      commits=$(git -C "$source" rev-list "${rev_args[@]}")
+      logopts="--diff-merges=first-parent ${rev_args[*]}"
     fi
     if [[ -n "$commits" ]]; then
       run_gitleaks "$source" "$logopts" "" >>"$hits"

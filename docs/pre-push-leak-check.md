@@ -15,6 +15,10 @@ The hook is `leakcheck/hooks/pre-push` in this repo. `bootstrap.sh` points Git a
 
 Run `bootstrap.sh` again after you move the clone. The path should follow the checkout you just used.
 
+Git reads that directory instead of `.git/hooks`. `pre-push` runs the leak check first. When the check passes, it runs the repository's own `pre-push` with the same remote name, remote URL, and ref list. Git LFS installs that hook, and the upload still happens after a clean check. A failed check does not run it. Every other name in the directory runs the repository's hook of the same name.
+
+The push is also refused when the scanner exits without a report, and when the tree contains a `.gitleaksignore` file. A `gitleaks:allow` comment does not hide a hit. A new branch is scanned even when another remote already has the commits. Lines added only in a merge resolution are part of the scan.
+
 ## Read a hit
 
 The hook prints one line per hit: `file:line:rule`.
