@@ -1,6 +1,6 @@
 # Check pushes for leaks
 
-A push is refused when the leak scan finds a hit. The scan runs on your machine before the commits leave it. The same rules run in CI as a backstop.
+A push is refused when the leak scan finds a hit. The scan runs on your machine before the commits leave it. The same rules run in CI as a backstop. Git's `--no-verify` skips the hook. Do not use it, and do not point `LEAKCHECK_GITLEAKS` at another program.
 
 ## Set up the hook
 
@@ -15,9 +15,13 @@ The hook is `leakcheck/hooks/pre-push` in this repo. `bootstrap.sh` points Git a
 
 Run `bootstrap.sh` again after you move the clone. The path should follow the checkout you just used.
 
-Git reads that directory instead of `.git/hooks`. `pre-push` runs the leak check first. When the check passes, it runs the repository's own `pre-push` with the same remote name, remote URL, and ref list. Git LFS installs that hook, and the upload still happens after a clean check. A failed check does not run it. Every other name in the directory runs the repository's hook of the same name.
+Git reads that directory instead of `.git/hooks`. `pre-push` runs the leak check first. When the check passes, it runs the repository's own `pre-push` with the same remote name, remote URL, and ref list, including from a linked worktree. It also runs the hook of the same name from the global directory `bootstrap.sh` replaced, when that path was saved. Git LFS installs its hook in the repository, and the upload still happens after a clean check. A failed check does not run it. Every other name in the directory runs the repository's hook of the same name. `reference-transaction` and `push-to-checkout` are not in the directory, because Git changes a built-in step when those names exist.
 
-The push is also refused when the scanner exits without a report, and when the tree contains a `.gitleaksignore` file. A `gitleaks:allow` comment does not hide a hit. A new branch is scanned even when another remote already has the commits. Lines added only in a merge resolution are part of the scan.
+A repository can set its own `core.hooksPath`. Husky does this, and so does `git -c core.hooksPath=...` or a `GIT_CONFIG_*` override. Git then runs that directory and not this one, so the scan does not start. `leakcheck/doctor.sh` prints each repository under `~/src`, `~/code`, `~/projects`, `~/work`, or `~/dev` whose local path is not `leakcheck/hooks`. The per-repository fix is to call `leakcheck/hooks/scan-push` from that repository's own `pre-push`.
+
+The push is refused when the scanner exits non-zero and writes no report. Only gitleaks 8.30.1 is accepted. An empty report from that scanner is a clean scan. The push is also refused when the tree contains a `.gitleaksignore` file. A `gitleaks:allow` comment does not hide a hit. A new branch is scanned even when another remote already has the commits. Lines added only in a merge resolution are part of the scan. A force-push whose remote commit is not in this clone is scanned as a new branch.
+
+The scan reads added lines, including the new path of a rename, commit messages, annotated tag messages, added file and directory names, and the printable strings in a binary file. It does not read the author or committer header. `HOME` selects `~/.config/leakcheck/denylist.txt` and the installed scanner. An empty denylist file means there are no private terms.
 
 ## Read a hit
 
@@ -32,7 +36,7 @@ The hook prints one line per hit: `file:line:rule`.
 | `private-ipv4` | An RFC 1918 address, or an address in the 100.64/10 block. |
 | `tracker-id` | An uppercase project key, a hyphen, and digits, next to the word ticket, issue, fixes, closes, resolves, or linear. |
 | `session-marker` | A claude.ai link, or a cursor.com agents link. |
-| `denylist` | A whole word from your denylist, any case. |
+| `denylist` | A whole word from your denylist, any case. A word is letters and digits, so an underscore ends it. Repeated spaces, tabs, or a line break inside a paragraph still match. |
 | `denylist-context` | A denylist term marked `context`. It matches inside backticks, or as a capitalized word after by, named, called, from, or via. |
 | A gitleaks rule id | A credential pattern from gitleaks defaults, such as `github-pat`. |
 
@@ -61,16 +65,21 @@ Allowlist entries live in `leakcheck/gitleaks.toml`. Each entry is a triple-quot
 
 ```toml
 paths = [
-  # reason: fixture files are the cases the scanner should catch, and the fixture test scans them on purpose
+  # reason: fixture files in this checkout are the cases the scanner should catch
   '''(?:^|/)leakcheck/fixtures/''',
 ]
 ```
+
+`scan.sh` adds that path only when the source directory is this checkout. A `leakcheck/fixtures/` directory in another repository is scanned.
 
 ## Run the same check in CI
 
 Call the composite action from the repository you want to scan. Check out the full history first so the range is available.
 
 ```yaml
+on:
+  pull_request:
+  push:
 jobs:
   leakcheck:
     runs-on: ubuntu-latest
@@ -78,11 +87,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - id: range
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "range=${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            echo "range=origin/${{ github.event.repository.default_branch }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          elif git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            echo "range=${{ github.event.before }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "range=origin/${{ github.event.repository.default_branch }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: nessamurmur/home/leakcheck@main
         with:
-          range: ${{ github.event.pull_request.base.sha }}..${{ github.sha }}
+          range: ${{ steps.range.outputs.range }}
 ```
 
-Leave `range` empty to scan the working tree instead of a commit range. CI uses the public rules only. Do not put the denylist, or hashes of it, in the workflow.
+On a push event, `pull_request.base.sha` is empty. A range of `..sha` names only one end, and the scan refuses it. Leave `range` empty to scan the working tree instead of a commit range. CI uses the public rules only. Do not put the denylist, or hashes of it, in the workflow.
 
 This repository runs the action on pull requests and pushes. The workflow is `.github/workflows/leakcheck.yml`.

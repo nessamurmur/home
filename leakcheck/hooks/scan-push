@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Refuse a push when the leak scan finds a hit. There is no bypass flag.
+# Refuse a push when the leak scan finds a hit.
+# LEAKCHECK_GITLEAKS is accepted only when the program is gitleaks 8.30.1.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,13 +13,19 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [[ "$local_sha" == "$zero" ]]; then
     continue
   fi
-  if [[ "$remote_sha" == "$zero" ]]; then
+  tag_args=()
+  if [[ "$(git cat-file -t "$local_sha" 2>/dev/null || true)" == "tag" ]]; then
+    tag_args=(--tag "$local_sha" --tag-name "${local_ref#refs/tags/}")
+  fi
+  # A force-push can name a remote commit that was never fetched. Scan the
+  # local commits instead of refusing with "Invalid revision range".
+  if [[ "$remote_sha" == "$zero" ]] || ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
     if [[ -n "$remote" ]]; then
-      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" --remote "$remote"
+      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" --remote "$remote" "${tag_args[@]}"
     else
-      "$root/scan.sh" --source "$repo" --new-branch "$local_sha"
+      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" "${tag_args[@]}"
     fi
   else
-    "$root/scan.sh" --source "$repo" --range "${remote_sha}..${local_sha}"
+    "$root/scan.sh" --source "$repo" --range "${remote_sha}..${local_sha}" "${tag_args[@]}"
   fi
 done

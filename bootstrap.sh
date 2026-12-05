@@ -59,6 +59,8 @@ if (( plugins )); then
   fi
 fi
 
+"$repo/leakcheck/doctor.sh" || true
+
 if (( plugins )) && command -v claude >/dev/null; then
   claude plugin marketplace list 2>/dev/null | grep -q cursor-plugins \
     || claude plugin marketplace add cursor/plugins

@@ -8,7 +8,7 @@ These instructions apply to every project. A project's own AGENTS.md / CLAUDE.md
 2. **Laziness protocol.** Pick the smallest change that solves the problem. Lean toward deleting things.
 3. **Make the hard change easy, then make the easy change.** If a feature fights the code, reshape the code first, in its own step.
 4. **Don't solve problems that don't exist yet.** Skip speculative scaling, and guards against cases that can't happen in real use.
-5. **Do not pass `--no-verify` to git.** The pre-push leak check has no bypass.
+5. **Do not pass `--no-verify` to git.** That skips the pre-push leak check. Do not point `LEAKCHECK_GITLEAKS` at another program.
 6. **Layer verification by purpose.** Each layer catches something different:
    - static analysis and types catch whole classes of mistakes before anything runs;
    - property-based tests probe the input space;

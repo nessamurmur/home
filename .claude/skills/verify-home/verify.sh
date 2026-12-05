@@ -30,6 +30,13 @@ doctor() {
     command -v "$t" >/dev/null && pass "doctor: $t on PATH" || fail "doctor: $t missing"
   done
   [[ -x "$repo/bootstrap.sh" ]] && pass "doctor: bootstrap.sh executable" || fail "doctor: bootstrap.sh not executable"
+  local empty_home="$scratch/home-doctor"
+  mkdir -p "$empty_home"
+  if HOME="$empty_home" "$repo/leakcheck/doctor.sh" >"$out/doctor-hooks.txt" 2>&1; then
+    pass "doctor: leak check doctor is clean in an empty home"
+  else
+    fail "doctor: leak check doctor failed in an empty home"
+  fi
   if PATH=/usr/bin:/bin command -v claude >/dev/null; then
     note "doctor: claude is on /usr/bin:/bin, so 'pstack' would also run 'claude plugin' commands (in the throwaway HOME)"
   else

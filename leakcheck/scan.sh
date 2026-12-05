@@ -6,6 +6,8 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=docstage.sh
 source "$root/docstage.sh"
+# shellcheck source=install-gitleaks.sh
+source "$root/install-gitleaks.sh"
 
 usage() {
   echo "usage: scan.sh --source DIR (--no-git | --range A..B | --new-branch SHA [--remote NAME])" >&2
@@ -13,11 +15,24 @@ usage() {
 }
 
 gitleaks_bin() {
+  local bin ver
   if [[ -n "${LEAKCHECK_GITLEAKS:-}" ]]; then
-    printf '%s\n' "$LEAKCHECK_GITLEAKS"
-  else
-    printf '%s\n' "$HOME/.local/share/leakcheck/gitleaks"
+    bin=$LEAKCHECK_GITLEAKS
+    # Tests set LEAKCHECK_ALLOW_SCANNER=1 to substitute a fake scanner.
+    # Anything else must be the pinned gitleaks binary.
+    if [[ "${LEAKCHECK_ALLOW_SCANNER:-}" == 1 ]]; then
+      printf '%s\n' "$bin"
+      return 0
+    fi
+    ver=$("$bin" version 2>/dev/null || true)
+    if [[ "$ver" == "8.30.1" ]]; then
+      printf '%s\n' "$bin"
+      return 0
+    fi
+    echo "leak check: scanner must be gitleaks 8.30.1" >&2
+    return 1
   fi
+  printf '%s\n' "$HOME/.local/share/leakcheck/gitleaks"
 }
 
 check_reasons() {
@@ -63,6 +78,33 @@ escape_re() {
   printf '%s' "$1" | sed -e 's/[][\.^$*+?(){}|\\]/\\&/g'
 }
 
+# One ASCII space between words. Tabs and repeated spaces in the term collapse.
+collapse_ws() {
+  local s=$1 out="" prev=0 i c
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    if [[ "$c" == [[:space:]] || "$c" == $'\t' ]]; then
+      if [[ $prev -eq 0 ]]; then
+        out+=" "
+        prev=1
+      fi
+    else
+      out+="$c"
+      prev=0
+    fi
+  done
+  printf '%s' "$out"
+}
+
+# Whitespace inside a denylist term: space, tab, newline, or a non-breaking space.
+ws_class='[ \t\n\r\f\x{00A0}]+'
+
+flex_ws() {
+  local s=$1
+  s=${s// /$ws_class}
+  printf '%s' "$s"
+}
+
 # Case-insensitive literal with no (?i) flag, so the flag cannot leak into later alternatives.
 ci_re() {
   local s=$1 i c out=""
@@ -98,7 +140,7 @@ denylist_path() {
 append_denylist() {
   local file=$1
   local plain=() context=() keywords_plain=() keywords_context=()
-  local line term ctx esc first rest cap kw
+  local line term ctx esc first rest cap kw tick
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
@@ -116,17 +158,19 @@ append_denylist() {
       echo "leak check: refused a denylist term" >&2
       return 1
     fi
-    esc=$(escape_re "$term")
-    kw=$(printf '%s' "$term" | tr '[:upper:]' '[:lower:]')
+    # A word ends at anything that is not a letter or digit, so an underscore
+    # does not hide the term. Spaces in the term match any run of whitespace,
+    # including a line break after paragraphs are joined.
+    term=$(collapse_ws "$term")
+    esc=$(flex_ws "$(escape_re "$term")")
+    kw=$(printf '%s' "$term" | awk '{ print tolower($1) }')
     if [[ $ctx -eq 1 ]]; then
       first=$(printf '%s' "$term" | cut -c1 | tr '[:lower:]' '[:upper:]')
-      rest=$(escape_re "$(printf '%s' "$term" | cut -c2-)")
+      rest=$(flex_ws "$(escape_re "$(printf '%s' "$term" | cut -c2-)")")
       cap="${first}${rest}"
-      context+=("\`$(ci_re "$term")\`|(?:^|[^A-Za-z0-9])(?:by|named|called|from|via)[ \\t]+${cap}\\b")
+      tick=$(flex_ws "$(ci_re "$term")")
+      context+=("\`${tick}\`|(?:^|[^A-Za-z0-9])(?i:by|named|called|from|via)${ws_class}${cap}(?:[^A-Za-z0-9]|$)")
       keywords_context+=("$kw")
-    elif [[ "$term" =~ ^[A-Za-z0-9_]+$ ]]; then
-      plain+=("(?i)\\b${esc}\\b")
-      keywords_plain+=("$kw")
     else
       plain+=("(?i)(?:^|[^A-Za-z0-9])${esc}(?:[^A-Za-z0-9]|$)")
       keywords_plain+=("$kw")
@@ -181,12 +225,27 @@ append_denylist() {
 
 build_config() {
   local dest=$1
-  local deny=""
+  local allow_root=${2-}
+  local deny="" home base
   deny=$(denylist_path) || return 1
+  ensure_default_config
+  base="$HOME/.local/share/leakcheck/gitleaks-default.toml"
+  home=$(cd "$root/.." && pwd)
   {
     printf 'title = "leakcheck"\n'
     printf '[extend]\n'
-    printf 'path = "%s"\n' "$root/gitleaks.toml"
+    printf 'path = "%s"\n' "$base"
+    awk '/^title = / { next } { print }' "$root/gitleaks.toml"
+    # The fixture path is allowlisted only for this checkout. Another
+    # repository can contain the same directory and still be scanned.
+    if [[ -n "$allow_root" && ( "$allow_root" == "$home" || "$allow_root" == "$home"/* ) ]]; then
+      printf '\n[[allowlists]]\n'
+      printf 'description = "Fixture files in the home checkout"\n'
+      printf 'paths = [\n'
+      printf '  # reason: fixture files are the cases the scanner should catch, and the fixture test scans them on purpose\n'
+      printf '  %s\n' "'''(?:^|/)leakcheck/fixtures/'''"
+      printf ']\n'
+    fi
     if [[ -n "$deny" ]]; then
       append_denylist "$deny"
     fi
@@ -233,8 +292,9 @@ run_gitleaks() {
   local source=$1
   local logopts=${2-}
   local nogit=${3-}
+  local allow_root=${4-$source}
   local bin report cfg status
-  bin=$(gitleaks_bin)
+  bin=$(gitleaks_bin) || return 1
   if [[ ! -x "$bin" ]]; then
     echo "leak check: scanner missing at $bin" >&2
     echo "leak check: run leakcheck/install-gitleaks.sh" >&2
@@ -246,7 +306,7 @@ run_gitleaks() {
   fi
   report=$(mktemp)
   cfg=$(mktemp)
-  build_config "$cfg"
+  build_config "$cfg" "$allow_root"
   local args=(
     detect
     --source "$source"
@@ -287,8 +347,256 @@ run_gitleaks() {
   return 0
 }
 
+join_paragraphs() {
+  awk '
+    function flush() {
+      if (n > 0) {
+        line = p[1]
+        for (i = 2; i <= n; i++) line = line " " p[i]
+        print line
+        n = 0
+      }
+    }
+    /^[[:space:]]*$/ { flush(); next }
+    { n++; p[n] = $0 }
+    END { flush() }
+  '
+}
+
+denylist_active() {
+  local deny
+  deny=$(denylist_path) || return 1
+  [[ -n "$deny" && -s "$deny" ]]
+}
+
+parent_of() {
+  local source=$1 c=$2 parent
+  parent=$(git -C "$source" rev-parse --verify --quiet "${c}^" || true)
+  if [[ -z "$parent" ]]; then
+    parent=$(git -C "$source" hash-object -t tree --stdin </dev/null)
+  fi
+  printf '%s\n' "$parent"
+}
+
+extract_strings() {
+  python3 -c '
+import sys
+data = sys.stdin.buffer.read()
+cur = []
+for b in data:
+    if 32 <= b < 127 or b in (9, 10, 13):
+        cur.append(chr(b))
+    else:
+        if len(cur) >= 8:
+            sys.stdout.write("".join(cur) + "\n")
+        cur = []
+if len(cur) >= 8:
+    sys.stdout.write("".join(cur) + "\n")
+'
+}
+
+file_has_nul() {
+  python3 -c '
+import sys
+d = open(sys.argv[1], "rb").read(8192)
+sys.exit(0 if b"\x00" in d else 1)
+' "$1"
+}
+
+# Paragraph scans only apply the denylist. The other rules already saw each line.
+run_denylist_scan() {
+  local source=$1
+  local bin report cfg status deny
+  denylist_active || return 0
+  bin=$(gitleaks_bin) || return 1
+  deny=$(denylist_path) || return 1
+  report=$(mktemp)
+  cfg=$(mktemp)
+  {
+    printf 'title = "denylist"\n'
+    append_denylist "$deny"
+  } >"$cfg"
+  set +e
+  "$bin" detect --source "$source" --config "$cfg" --no-git --no-banner --redact \
+    --ignore-gitleaks-allow --report-format template \
+    --report-template "$root/hit.tmpl" --report-path "$report" >/dev/null
+  status=$?
+  set -e
+  if [[ -s "$report" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ -z "$line" ]] && continue
+      printf '%s\n' "${line#"$source/"}"
+    done <"$report" | sort -u
+  fi
+  if [[ $status -ne 0 && ! -s "$report" ]]; then
+    echo "leak check: scanner failed ($status)" >&2
+    rm -f "$report" "$cfg"
+    return 1
+  fi
+  rm -f "$report" "$cfg"
+}
+
+scan_joined_dir() {
+  local joined=$1
+  [[ -d "$joined" ]] || return 0
+  [[ -n "$(find "$joined" -type f -size +0 -print -quit)" ]] || return 0
+  run_denylist_scan "$joined"
+}
+
+scan_paragraphs_tree() {
+  local source=$1 f rel tmp
+  denylist_active || return 0
+  tmp=$(mktemp -d)
+  while IFS= read -r -d '' f; do
+    if file_has_nul "$f"; then
+      continue
+    fi
+    rel=${f#"$source"/}
+    mkdir -p "$tmp/$(dirname "$rel")"
+    join_paragraphs <"$f" >"$tmp/$rel"
+  done < <(find "$source" -type f ! -path '*/.git/*' -print0)
+  scan_joined_dir "$tmp" "$source"
+  rm -rf "$tmp"
+}
+
+scan_binary_tree() {
+  local source=$1 f rel tmp
+  tmp=$(mktemp -d)
+  while IFS= read -r -d '' f; do
+    if file_has_nul "$f"; then
+      rel=${f#"$source"/}
+      mkdir -p "$tmp/$(dirname "$rel")"
+      extract_strings <"$f" >"$tmp/$rel"
+    fi
+  done < <(find "$source" -type f ! -path '*/.git/*' -print0)
+  if [[ -n "$(find "$tmp" -type f -size +0 -print -quit)" ]]; then
+    run_gitleaks "$tmp" "" 1 "$source"
+  fi
+  rm -rf "$tmp"
+}
+
+scan_text_blob() {
+  local allow_root=$1 kind=$2 id=$3
+  local tmp line rule status
+  tmp=$(mktemp -d)
+  join_paragraphs >"$tmp/text"
+  set +e
+  run_gitleaks "$tmp" "" 1 "$allow_root" >"$tmp/hits"
+  status=$?
+  set -e
+  if [[ $status -ne 0 ]]; then
+    rm -rf "$tmp"
+    return "$status"
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    rule=${line##*:}
+    printf '%s:%s:%s\n' "$kind" "$id" "$rule"
+  done <"$tmp/hits"
+  rm -rf "$tmp"
+}
+
+scan_path_names() {
+  local allow_root=$1 names=$2
+  local tmp line rule rest lineno path status
+  [[ -s "$names" ]] || return 0
+  tmp=$(mktemp -d)
+  cp "$names" "$tmp/names.txt"
+  set +e
+  run_gitleaks "$tmp" "" 1 "$allow_root" >"$tmp/hits"
+  status=$?
+  set -e
+  if [[ $status -ne 0 ]]; then
+    rm -rf "$tmp"
+    return "$status"
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" ]] && continue
+    rule=${line##*:}
+    rest=${line%:*}
+    lineno=${rest##*:}
+    path=$(sed -n "${lineno}p" "$names")
+    [[ -n "$path" ]] || continue
+    printf 'path:%s:%s\n' "$path" "$rule"
+  done <"$tmp/hits"
+  rm -rf "$tmp"
+}
+
+scan_added_paragraphs() {
+  local source=$1
+  shift
+  local tmp c parent rel f
+  denylist_active || return 0
+  tmp=$(mktemp -d)
+  for c in "$@"; do
+    [[ -z "$c" ]] && continue
+    parent=$(parent_of "$source" "$c")
+    git -C "$source" diff -U0 --no-color --no-renames "$parent" "$c" -- | awk -v dest="$tmp/raw" '
+      function quote(s) { gsub(/\047/, "\047\\\047\047", s); return "\047" s "\047" }
+      /^\+\+\+ / {
+        path = substr($0, 5)
+        sub(/^b\//, "", path)
+        if (path == "/dev/null") path = ""
+        next
+      }
+      /^\+/ && !/^\+\+\+/ {
+        if (path == "") next
+        file = dest "/" path
+        dir = file
+        sub(/\/[^\/]*$/, "", dir)
+        if (dir != "" && dir != file) system("mkdir -p " quote(dir))
+        text = substr($0, 2)
+        print text >> file
+        close(file)
+      }
+    '
+  done
+  if [[ -d "$tmp/raw" ]]; then
+    while IFS= read -r -d '' f; do
+      rel=${f#"$tmp/raw/"}
+      mkdir -p "$tmp/joined/$(dirname "$rel")"
+      join_paragraphs <"$f" >"$tmp/joined/$rel"
+    done < <(find "$tmp/raw" -type f -print0)
+    scan_joined_dir "$tmp/joined" "$source"
+  fi
+  rm -rf "$tmp"
+}
+
+scan_commit_extras() {
+  local source=$1
+  shift
+  local c parent names added deleted path blob tmp
+  for c in "$@"; do
+    [[ -z "$c" ]] && continue
+    parent=$(parent_of "$source" "$c")
+    git -C "$source" log -1 --format=%B "$c" | scan_text_blob "$source" commit "$c"
+    names=$(mktemp)
+    git -C "$source" diff --name-only --no-renames --diff-filter=A "$parent" "$c" >"$names" || true
+    scan_path_names "$source" "$names"
+    rm -f "$names"
+    tmp=$(mktemp -d)
+    while IFS=$'\t' read -r added deleted path; do
+      [[ "$added" == "-" ]] || continue
+      [[ -n "$path" ]] || continue
+      blob=$(git -C "$source" rev-parse "$c:$path")
+      mkdir -p "$tmp/$(dirname "$path")"
+      git -C "$source" cat-file blob "$blob" | extract_strings >"$tmp/$path"
+    done < <(git -C "$source" diff --numstat --no-renames "$parent" "$c")
+    if [[ -n "$(find "$tmp" -type f -size +0 -print -quit)" ]]; then
+      run_gitleaks "$tmp" "" 1 "$source"
+    fi
+    rm -rf "$tmp"
+  done
+  scan_added_paragraphs "$source" "$@"
+}
+
+scan_tag_object() {
+  local source=$1 sha=$2 name=$3
+  git -C "$source" cat-file tag "$sha" | awk 'p { print } /^$/ { p = 1 }' | scan_text_blob "$source" tag "$name"
+}
+
 main() {
-  local source="" mode="" range="" newbranch="" remote=""
+  local source="" mode="" range="" newbranch="" remote="" tag_sha="" tag_name=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --source)
@@ -309,6 +617,14 @@ main() {
         remote=$2
         shift 2
         ;;
+      --tag)
+        tag_sha=$2
+        shift 2
+        ;;
+      --tag-name)
+        tag_name=$2
+        shift 2
+        ;;
       --no-git)
         mode=nogit
         shift
@@ -322,46 +638,71 @@ main() {
   source=$(cd "$source" && pwd)
   check_reasons "$root/gitleaks.toml"
 
-  local hits
+  local hits left right
   hits=$(mktemp)
   trap 'rm -f "$hits"' RETURN
 
+  if [[ "$mode" == range ]]; then
+    if [[ "$range" == .* || "$range" == *. || "$range" != *..* ]]; then
+      echo "leak check: range must name both ends: $range" >&2
+      return 1
+    fi
+    left=${range%%..*}
+    right=${range#*..}
+    if ! git -C "$source" cat-file -e "${left}^{commit}" 2>/dev/null; then
+      echo "leak check: $left is not in this repository" >&2
+      mode=new
+      newbranch=$right
+    fi
+  fi
+
   if [[ "$mode" == nogit ]]; then
     run_gitleaks "$source" "" 1 >>"$hits"
+    scan_paragraphs_tree "$source" >>"$hits"
+    scan_binary_tree "$source" >>"$hits"
   else
     local commits logopts
     local -a rev_args=()
     local doc_status=0
     # --diff-merges=first-parent includes lines that exist only in a merge
-    # resolution. A new branch drops commits already on the destination
-    # remote, and keeps commits that exist only on some other remote.
+    # resolution. --no-renames shows a moved file as added lines.
+    # A new branch drops commits already on the destination remote, and keeps
+    # commits that exist only on some other remote.
     if [[ "$mode" == range ]]; then
       commits=$(git -C "$source" rev-list "$range")
-      logopts="--diff-merges=first-parent $range"
+      logopts="--no-renames --diff-merges=first-parent $range"
+      if [[ -z "$commits" ]]; then
+        echo "leak check: no commits in $range" >&2
+      fi
     else
       rev_args=("$newbranch")
       if [[ -n "$remote" && "$remote" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
         rev_args+=(--not "--remotes=${remote}")
       fi
       commits=$(git -C "$source" rev-list "${rev_args[@]}")
-      logopts="--diff-merges=first-parent ${rev_args[*]}"
+      logopts="--no-renames --diff-merges=first-parent ${rev_args[*]}"
     fi
     if [[ -n "$commits" ]]; then
       run_gitleaks "$source" "$logopts" "" >>"$hits"
+      # shellcheck disable=SC2086
+      scan_commit_extras "$source" $commits >>"$hits"
       # shellcheck disable=SC2086
       set +e
       added_doc_lines "$source" $commits | review_added_doc_lines >>"$hits"
       doc_status=$?
       set -e
     fi
+    if [[ -n "$tag_sha" ]]; then
+      scan_tag_object "$source" "$tag_sha" "${tag_name:-tag}" >>"$hits"
+    fi
     if [[ $doc_status -ne 0 ]]; then
-      cat "$hits"
+      sort -u "$hits"
       return 1
     fi
   fi
 
   if [[ -s "$hits" ]]; then
-    cat "$hits"
+    sort -u "$hits"
     return 1
   fi
 }
