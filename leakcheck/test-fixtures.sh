@@ -471,27 +471,77 @@ grep -q "path:${path_name}:email-address" "$mtp/path.txt" || bad "message-tag-pa
 rm -rf "$mtp"
 say "ok message-tag-path"
 
-# identity-trailer: a Co-authored-by line is an identity trailer, not message text.
-ident=$(mktemp -d)
-git init -q -b main "$ident/src"
-git_id "$ident/src"
-git init -q --bare "$ident/dest.git"
-echo clean >"$ident/src/README.md"
-git -C "$ident/src" add README.md
+# identity-trailer: Co-authored-by and Signed-off-by drop only an email in <>.
+# The name, a Reviewed-by line, a tag message, and a token stay in the scan.
+ident_repo() {
+  local dir
+  dir=$(mktemp -d)
+  git init -q -b main "$dir/src"
+  git_id "$dir/src"
+  git init -q --bare "$dir/dest.git"
+  echo clean >"$dir/src/README.md"
+  git -C "$dir/src" add README.md
+  git -C "$dir/src" commit -q -m base
+  printf '%s\n' "$dir"
+}
 who=$(printf '%s <%s@%s.%s>' Quinn quinn quinnmail example)
-git -C "$ident/src" commit -q -m "note
-
-Co-authored-by: ${who}"
+ident=$(ident_repo)
+git -C "$ident/src" commit -q --allow-empty -m "note" -m "Co-authored-by: ${who}"
 if ! LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push -q "$ident/dest.git" HEAD:refs/heads/main; then
-  bad "identity-trailer: a co-author line was scanned"
+  bad "identity-trailer: a co-author mailbox was scanned"
 fi
+rm -rf "$ident"
+ident=$(ident_repo)
+git -C "$ident/src" commit -q --allow-empty -m "note" -m "Signed-off-by: ${who}"
+if ! LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push -q "$ident/dest.git" HEAD:refs/heads/main; then
+  bad "identity-trailer: a signed-off mailbox was scanned"
+fi
+rm -rf "$ident"
+ident=$(ident_repo)
 git -C "$ident/src" commit -q --allow-empty -m "write to ${who}"
 set +e
-LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/body >"$ident/body.txt" 2>&1
+LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/main >"$ident/body.txt" 2>&1
 ident_code=$?
 set -e
 [[ $ident_code -ne 0 ]] || bad "identity-trailer: a mailbox in the message body was accepted"
 grep -q 'commit:.*:email-address' "$ident/body.txt" || bad "identity-trailer: body mailbox was not reported"
+rm -rf "$ident"
+ident=$(ident_repo)
+git -C "$ident/src" commit -q --allow-empty -m "subject" -m "Reviewed-by: $(token_line)"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/main >"$ident/review.txt" 2>&1
+ident_code=$?
+set -e
+[[ $ident_code -ne 0 ]] || bad "identity-trailer: a Reviewed-by token was accepted"
+grep -q 'commit:.*:github-pat' "$ident/review.txt" || bad "identity-trailer: Reviewed-by token was not reported"
+rm -rf "$ident"
+ident=$(ident_repo)
+other=$(printf '%s@%s.%s' zed quinnmail invalid)
+git -C "$ident/src" commit -q --allow-empty -m "subject" -m "Reviewed-by: ${other}"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/main >"$ident/reviewmail.txt" 2>&1
+ident_code=$?
+set -e
+[[ $ident_code -ne 0 ]] || bad "identity-trailer: a Reviewed-by mailbox was accepted"
+grep -q 'commit:.*:email-address' "$ident/reviewmail.txt" || bad "identity-trailer: Reviewed-by mailbox was not reported"
+rm -rf "$ident"
+ident=$(ident_repo)
+git -C "$ident/src" commit -q --allow-empty -m "subject" -m "Co-authored-by: Shipbot <${other}>"
+set +e
+LEAKCHECK_DENYLIST="$root/fixtures/denylist.txt" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/main >"$ident/named.txt" 2>&1
+ident_code=$?
+set -e
+[[ $ident_code -ne 0 ]] || bad "identity-trailer: a co-author name was accepted"
+grep -q 'commit:.*:denylist' "$ident/named.txt" || bad "identity-trailer: co-author name was not reported"
+rm -rf "$ident"
+ident=$(ident_repo)
+git -C "$ident/src" tag -a v9 -m "$(printf 'note\n\nReviewed-by: %s\n' "$(token_line)")"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" tag v9 >"$ident/tag.txt" 2>&1
+ident_code=$?
+set -e
+[[ $ident_code -ne 0 ]] || bad "identity-trailer: a tag trailer token was accepted"
+grep -q 'tag:v9:github-pat' "$ident/tag.txt" || bad "identity-trailer: tag trailer token was not reported"
 rm -rf "$ident"
 say "ok identity-trailer"
 

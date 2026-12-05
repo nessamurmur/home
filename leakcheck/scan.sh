@@ -590,9 +590,14 @@ scan_commit_extras() {
   scan_added_paragraphs "$source" "$@"
 }
 
-# Co-authored-by and Signed-off-by are identity lines, same as the author header.
+# Drop an email in <> on these two lines. Scan the rest of the line, and every other line.
 strip_identity_trailers() {
-  awk '/^[A-Za-z][A-Za-z0-9-]*-by: / { next } { print }'
+  awk '
+    tolower($0) ~ /^(co-authored-by|signed-off-by): / {
+      gsub(/<[^<> ][^<>]*@[^<> ][^<>]*>/, "")
+    }
+    { print }
+  '
 }
 
 scan_tag_object() {
