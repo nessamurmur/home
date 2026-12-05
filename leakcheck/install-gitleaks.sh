@@ -22,7 +22,8 @@ checksum_of() {
 }
 
 install_main() {
-  local root pin dest link os arch asset want tmp url got
+  local root pin dest link os arch asset want url got
+  # tmp is not local: the EXIT trap runs after install_main returns.
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   pin="$root/gitleaks.sha256"
   dest="$HOME/.local/share/leakcheck/gitleaks-$version"
