@@ -4,4 +4,4 @@ Use my computer.
 
 Use the shared machine.
 
-The author isn't taking new clients right now.
+Quinn isn't taking new clients right now.

@@ -1,8 +1,8 @@
-Squash merge, done by Shipbot only.
+Merges are done by Shipbot.
 
-There are no open Reviewbot blockers.
+The note names Reviewbot.
 
-Releases are NJ's call and Shipbot runs them. No agent creates a release or a tag.
+The sample pairs NJ with Shipbot.
 
 Squash merge, done by Table only.
 

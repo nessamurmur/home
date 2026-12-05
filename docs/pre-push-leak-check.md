@@ -36,7 +36,7 @@ The hook prints one line per hit: `file:line:rule`.
 | `denylist-context` | A denylist term marked `context`. It matches inside backticks, or as a capitalized word after by, named, called, from, or via. |
 | A gitleaks rule id | A credential pattern from gitleaks defaults, such as `github-pat`. |
 
-Some lines stay for a later check. That includes a heading about where to install, the words my computer, the words the shared machine, and a sentence about the author not taking clients. It also includes the two words cloud and agent, and the word the followed by the word box. Those phrases also appear in ordinary writing.
+The scan matches patterns and words. It does not judge meaning, so a phrase that is also ordinary writing can pass. Review added doc lines yourself.
 
 ## Add a denylist entry
 
