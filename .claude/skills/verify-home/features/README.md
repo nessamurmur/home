@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the facts the home repo st
 
 - Run from the root of a checkout of this repo.
 - `verify.sh doctor` passes.
-- `links` needs nothing else. `pstack`, `giggle` and `docs` need the network.
+- `links` needs nothing else. `pstack`, `giggle`, `docs` and `order-env` need the network.
 - Never point a check at your real `HOME`. `verify.sh` always makes a throwaway one.
 
 ## Driving conventions

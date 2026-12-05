@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|all]
+# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|all]
 # Evidence goes to $VERIFY_HOME_OUT, default ~/.local/state/verify-home/<timestamp>. Exit code = number of FAILs.
 set -uo pipefail
 
@@ -13,6 +13,16 @@ fails=0
 pass() { echo "PASS  $*" | tee -a "$out/summary.txt"; }
 fail() { echo "FAIL  $*" | tee -a "$out/summary.txt"; fails=$((fails + 1)); }
 note() { echo "NOTE  $*" | tee -a "$out/summary.txt"; }
+
+# Git for a throwaway home. Skip the caller's config, URL rewrites, and locale.
+isolated() { # isolated <home> <command...>
+  local home="$1"
+  shift
+  HOME="$home" PATH=/usr/bin:/bin LC_ALL=C LANG=C \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_CONFIG_COUNT=0 XDG_CONFIG_HOME="$home/.config" \
+    "$@"
+}
 
 doctor() {
   echo "== doctor" | tee -a "$out/summary.txt"
@@ -120,12 +130,12 @@ giggle() {
   bad_share="$bad/.local/share/cursor-plugins"
   bad_giggle="$bad_share/giggle-stack"
   mkdir -p "$bad_share"
-  if ! git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$bad_giggle" >"$out/giggle-order-seed.txt" 2>&1 \
-    || ! git -C "$bad_giggle" sparse-checkout set giggle-stack >>"$out/giggle-order-seed.txt" 2>&1; then
+  if ! isolated "$bad" git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$bad_giggle" >"$out/giggle-order-seed.txt" 2>&1 \
+    || ! isolated "$bad" git -C "$bad_giggle" sparse-checkout set giggle-stack >>"$out/giggle-order-seed.txt" 2>&1; then
     fail "giggle: could not seed a giggle-stack copy before pstack (see giggle-order-seed.txt)"
     return
   fi
-  if HOME="$bad" PATH=/usr/bin:/bin "$repo/bootstrap.sh" >"$out/giggle-order.txt" 2>&1; then
+  if isolated "$bad" "$repo/bootstrap.sh" >"$out/giggle-order.txt" 2>&1; then
     fail "giggle: wrong order (giggle-stack before pstack) was accepted"
   elif grep -q 'already exists and is not an empty directory' "$out/giggle-order.txt"; then
     pass "giggle: wrong order (giggle-stack before pstack) makes bootstrap fail"
@@ -136,6 +146,25 @@ giggle() {
     fail "giggle: pstack copy was created after giggle-stack"
   else
     pass "giggle: pstack copy stays absent when giggle-stack is created first"
+  fi
+}
+
+# The order fixture ignores a caller's gitconfig and locale.
+order-env() {
+  echo "== order-env" | tee -a "$out/summary.txt"
+  local hostile="$scratch/order-env-home" evidence="$scratch/order-env-evidence"
+  mkdir -p "$hostile"
+  git config --file "$hostile/.gitconfig" url."ssh://git@github.invalid/".insteadOf "https://github.com/"
+  if HOME="$hostile" LC_ALL=fr_FR.UTF-8 VERIFY_HOME_OUT="$evidence" \
+      "$repo/.claude/skills/verify-home/verify.sh" giggle >"$out/order-env.txt" 2>&1; then
+    pass "order-env: giggle passes with a hostile gitconfig and LC_ALL=fr_FR.UTF-8"
+  else
+    fail "order-env: giggle failed with a hostile gitconfig or a non-C locale (see order-env.txt)"
+  fi
+  if grep -q 'already exists and is not an empty directory' "$evidence/giggle-order.txt" 2>/dev/null; then
+    pass "order-env: wrong-order refusal is the C-locale git message"
+  else
+    fail "order-env: wrong-order log is missing the C-locale git message"
   fi
 }
 
@@ -174,8 +203,9 @@ case "${1:-all}" in
   pstack) doctor; pstack ;;
   giggle) doctor; giggle ;;
   docs) doctor; docs ;;
-  all) doctor; links; pstack; giggle; docs ;;
-  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|all]" >&2; exit 2 ;;
+  order-env) doctor; order-env ;;
+  all) doctor; links; pstack; giggle; docs; order-env ;;
+  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|all]" >&2; exit 2 ;;
 esac
 
 fails=$(grep -c '^FAIL' "$out/summary.txt")

@@ -19,11 +19,11 @@ Nothing runs long-lived. `bootstrap.sh` is a short-lived script, so each check m
 Run from the repo root (any worktree works; links point at the checkout you run from):
 
 ```sh
-.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs
+.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs, order-env
 .claude/skills/verify-home/verify.sh links      # one feature (always runs doctor first)
 ```
 
-`pstack`, `giggle` and `docs` need the network (GitHub clones, and fetching each http link).
+`pstack`, `giggle`, `docs` and `order-env` need the network (GitHub clones, and fetching each http link).
 
 ## Doctor
 
@@ -42,7 +42,7 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
 - **Where it goes:** `$VERIFY_HOME_OUT`, defaulting to `~/.local/state/verify-home/<YYYYmmdd-HHMMSS>/`. Each run gets a fresh directory.
 - **What's in it:**
   - `summary.txt`: every verdict line.
-  - Each bootstrap transcript (`links-run1.txt`, `links-run2.txt`, `pstack-run1.txt`, `pstack-run2.txt`, `giggle-run1.txt`, `giggle-run2.txt`, `giggle-order.txt`).
+  - Each bootstrap transcript (`links-run1.txt`, `links-run2.txt`, `pstack-run1.txt`, `pstack-run2.txt`, `giggle-run1.txt`, `giggle-run2.txt`, `giggle-order.txt`, `order-env.txt`).
   - `links-home-tree.txt`: every path bootstrap made, with symlink targets.
   - `pstack-skills.txt` and `docs-links.txt`: every link with its HTTP code.
   - `giggle-order-seed.txt`: the clone that creates giggle-stack before pstack.
@@ -60,4 +60,4 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
 
 ## Helpers
 
-- `verify.sh [doctor|links|pstack|giggle|docs|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
+- `verify.sh [doctor|links|pstack|giggle|docs|order-env|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
