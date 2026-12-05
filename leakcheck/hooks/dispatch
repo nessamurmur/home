@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# core.hooksPath replaces a repository's hooks directory. This script is every
+# hook name in this directory except reference-transaction and push-to-checkout.
+# Those two stay absent: Git treats their presence as a replacement for a
+# built-in step. pre-push scans, then runs the repository hook. Every other
+# name only runs the repository hook. A failed scan does not.
+set -euo pipefail
+
+name="$(basename "$0")"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+stdin="$(mktemp)"
+trap 'rm -f "$stdin"' EXIT
+cat >"$stdin"
+
+resolve_path() {
+  local p=$1 dir base
+  while [[ -L "$p" ]]; do
+    dir="$(cd "$(dirname "$p")" && pwd)"
+    base="$(readlink "$p")"
+    if [[ "$base" == /* ]]; then
+      p=$base
+    else
+      p="$dir/$base"
+    fi
+  done
+  if [[ ! -e "$p" ]]; then
+    printf '%s\n' "$p"
+    return 0
+  fi
+  dir="$(cd "$(dirname "$p")" && pwd)"
+  printf '%s/%s\n' "$dir" "$(basename "$p")"
+}
+
+run_hook() {
+  local hook=$1
+  shift
+  [[ -f "$hook" && -x "$hook" ]] || return 0
+  if [[ "$(resolve_path "$hook")" == "$(resolve_path "$here/dispatch")" ]]; then
+    return 0
+  fi
+  "$hook" "$@" <"$stdin"
+}
+
+if [[ "$name" == "pre-push" ]]; then
+  "$here/scan-push" "$@" <"$stdin"
+fi
+
+# core.hooksPath makes `git rev-parse --git-path hooks` point at this
+# directory. The repository hooks live under the common git directory,
+# which is shared with linked worktrees.
+if ! common=$(git rev-parse --git-common-dir 2>/dev/null); then
+  # git init calls some hooks before the repository can be read. Those names
+  # are not installed here. Any other name with no repository does nothing.
+  if [[ "$name" == "pre-push" ]]; then
+    echo "leak check: no repository" >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [[ "$common" != /* ]]; then
+  common="$PWD/$common"
+fi
+run_hook "$common/hooks/$name" "$@"
+
+# A previous global core.hooksPath is saved by bootstrap.sh. Run that hook too.
+bak_file="${HOME:-}/.config/leakcheck/hooksPath.bak"
+if [[ -n "${HOME:-}" && -f "$bak_file" ]]; then
+  old=$(head -n 1 "$bak_file" || true)
+  if [[ -n "$old" ]]; then
+    if [[ "$old" != /* ]]; then
+      top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+      old="$top/$old"
+    fi
+    if [[ -d "$old" ]]; then
+      old_dir=$(cd "$old" && pwd)
+      if [[ "$old_dir" != "$here" ]]; then
+        run_hook "$old_dir/$name" "$@"
+      fi
+    fi
+  fi
+fi

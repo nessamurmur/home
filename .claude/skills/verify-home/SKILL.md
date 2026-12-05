@@ -14,7 +14,7 @@ Every check here is **layer 1: deterministic**. A command settles each claim, wi
 Nothing runs long-lived. `bootstrap.sh` is a short-lived script, so each check makes its own throwaway `HOME` with `mktemp -d`, runs bootstrap against it, and inspects what it made. Your real home, real `~/.claude` and real Claude plugins are never touched:
 
 - `links` uses `--no-plugins`, so it makes only symlinks.
-- `pstack` and `giggle` run through `isolated`: a throwaway `HOME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, and an empty git config. That hides `claude` and the caller's URL rewrites.
+- `pstack` and `giggle` run through `isolated`: a throwaway `HOME`, `PATH=/usr/bin:/bin`, `LC_ALL=C`, and a git config file inside that HOME. That hides `claude` and the caller's URL rewrites.
 
 Run from the repo root (any worktree works; links point at the checkout you run from):
 

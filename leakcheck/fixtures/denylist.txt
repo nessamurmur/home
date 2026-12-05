@@ -1,0 +1,10 @@
+# Placeholder names for leakcheck/test-fixtures.sh. Not a real denylist.
+Botname
+Reviewbot
+Shipbot
+table context
+A.B.C.
+
+quux ferret
+quuxbat
+fennel context

@@ -15,11 +15,13 @@ fail() { echo "FAIL  $*" | tee -a "$out/summary.txt"; fails=$((fails + 1)); }
 note() { echo "NOTE  $*" | tee -a "$out/summary.txt"; }
 
 # Git for a throwaway home. Skip the caller's config, URL rewrites, and locale.
+# core.hooksPath is written with git config --global. That file is the throwaway
+# home's, because /dev/null cannot be locked.
 isolated() { # isolated <home> <command...>
   local home="$1"
   shift
   HOME="$home" PATH=/usr/bin:/bin LC_ALL=C LANG=C \
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_CONFIG_GLOBAL="$home/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_COUNT=0 XDG_CONFIG_HOME="$home/.config" \
     "$@"
 }
@@ -49,6 +51,13 @@ doctor() {
     command -v "$t" >/dev/null && pass "doctor: $t on PATH" || fail "doctor: $t missing"
   done
   [[ -x "$repo/bootstrap.sh" ]] && pass "doctor: bootstrap.sh executable" || fail "doctor: bootstrap.sh not executable"
+  local empty_home="$scratch/home-doctor"
+  mkdir -p "$empty_home"
+  if HOME="$empty_home" "$repo/leakcheck/doctor.sh" >"$out/doctor-hooks.txt" 2>&1; then
+    pass "doctor: leak check doctor is clean in an empty home"
+  else
+    fail "doctor: leak check doctor failed in an empty home"
+  fi
   if PATH=/usr/bin:/bin command -v claude >/dev/null; then
     note "doctor: claude is on /usr/bin:/bin, so 'pstack' would also run 'claude plugin' commands (in the throwaway HOME)"
   else
@@ -61,9 +70,19 @@ doctor() {
 links() {
   echo "== links" | tee -a "$out/summary.txt"
   local h="$scratch/home-links" src="$repo/global/AGENTS.md" t
-  mkdir -p "$h/.codex" && echo "pre-existing user file" >"$h/.codex/AGENTS.md"
-  HOME="$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run1.txt" 2>&1 \
+  local outside="$scratch/outside-xdg"
+  mkdir -p "$h/.codex" "$outside/git"
+  echo "pre-existing user file" >"$h/.codex/AGENTS.md"
+  printf '[core]\n\thooksPath = /sentinel/hooks\n' >"$outside/git/config"
+  cp "$outside/git/config" "$outside/git/config.before"
+  # isolated writes git config inside the throwaway home, so this file stays put.
+  XDG_CONFIG_HOME="$outside" isolated "$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run1.txt" 2>&1 \
     && pass "links: first run exit 0" || fail "links: first run exit $? (see links-run1.txt)"
+  if cmp -s "$outside/git/config.before" "$outside/git/config"; then
+    pass "links: caller git config unchanged"
+  else
+    fail "links: caller git config changed"
+  fi
   for t in .claude/CLAUDE.md .codex/AGENTS.md .config/opencode/AGENTS.md; do
     [[ "$(readlink "$h/$t")" == "$src" ]] && pass "links: ~/$t -> global/AGENTS.md" \
       || fail "links: ~/$t is '$(readlink "$h/$t")', want $src"
@@ -71,10 +90,16 @@ links() {
   local bak=("$h"/.codex/AGENTS.md.bak.*)
   [[ -f "${bak[0]}" ]] && grep -q "pre-existing user file" "${bak[0]}" \
     && pass "links: existing ~/.codex/AGENTS.md backed up with its content" || fail "links: no backup of existing file"
-  HOME="$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run2.txt" 2>&1 \
+  isolated "$h" "$repo/bootstrap.sh" --no-plugins >"$out/links-run2.txt" 2>&1 \
     && pass "links: second run exit 0" || fail "links: second run exit $?"
   if grep -qv '^ok ' "$out/links-run2.txt"; then fail "links: second run changed something (see links-run2.txt)"
   else pass "links: second run printed only 'ok' lines (idempotent)"; fi
+  local hp
+  hp=$(git config --file "$h/.gitconfig" --get core.hooksPath || true)
+  [[ "$hp" == "$repo/leakcheck/hooks" ]] && pass "links: core.hooksPath is leakcheck/hooks" \
+    || fail "links: core.hooksPath is '$hp'"
+  [[ -x "$repo/leakcheck/hooks/pre-push" ]] && pass "links: pre-push hook is executable" \
+    || fail "links: pre-push hook is not executable"
   (cd "$h" && find . -mindepth 1 -printf '%p %l\n' | sort) >"$out/links-home-tree.txt"
 }
 
@@ -113,6 +138,12 @@ pstack() {
   else
     fail "pstack: second run did not update in place"
   fi
+  [[ -x "$h/.local/share/leakcheck/gitleaks" ]] && pass "pstack: pinned scanner installed" \
+    || fail "pstack: pinned scanner missing"
+  [[ "$("$h/.local/share/leakcheck/gitleaks" version 2>/dev/null || true)" == "8.30.1" ]] \
+    && pass "pstack: scanner version is 8.30.1" || fail "pstack: scanner version is not 8.30.1"
+  grep -q "^ok      gitleaks" "$out/pstack-run2.txt" && pass "pstack: second run left the scanner in place" \
+    || fail "pstack: second run did not report 'ok      gitleaks'"
 }
 
 # Claim (README, global/pstack.md): bootstrap keeps a sparse giggle-stack clone at

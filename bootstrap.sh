@@ -24,7 +24,22 @@ link global/AGENTS.md "$HOME/.codex/AGENTS.md"
 link global/AGENTS.md "$HOME/.config/opencode/AGENTS.md"
 # Hermes has no global instructions file (SOUL.md is persona only); it reads project AGENTS.md.
 
+hook_dir="$repo/leakcheck/hooks"
+current=$(git config --global --get core.hooksPath || true)
+if [[ "$current" == "$hook_dir" ]]; then
+  echo "ok      core.hooksPath"
+else
+  if [[ -n "$current" ]]; then
+    mkdir -p "$HOME/.config/leakcheck"
+    printf '%s\n' "$current" >"$HOME/.config/leakcheck/hooksPath.bak"
+    echo "backup  core.hooksPath"
+  fi
+  git config --global core.hooksPath "$hook_dir"
+  echo "set     core.hooksPath"
+fi
+
 if (( plugins )); then
+  "$repo/leakcheck/install-gitleaks.sh"
   # Shared read-only pstack copy that any harness can read skills from (see global/pstack.md).
   share="$HOME/.local/share/cursor-plugins"
   if [[ -d "$share/.git" ]]; then
@@ -43,6 +58,8 @@ if (( plugins )); then
     echo "cloned  $giggle"
   fi
 fi
+
+"$repo/leakcheck/doctor.sh" || true
 
 if (( plugins )) && command -v claude >/dev/null; then
   claude plugin marketplace list 2>/dev/null | grep -q cursor-plugins \
