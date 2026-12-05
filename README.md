@@ -32,5 +32,5 @@ git clone https://github.com/nessamurmur/home ~/code/home && ~/code/home/bootstr
 
 - [`global/AGENTS.md`](global/AGENTS.md): how I work. Linked into Claude Code (`~/.claude/CLAUDE.md`), Codex (`~/.codex/AGENTS.md`) and OpenCode (`~/.config/opencode/AGENTS.md`). Hermes has no global instructions file, so it only sees project `AGENTS.md` files. Cursor keeps its user rules in its settings.
 - [`global/pstack.md`](global/pstack.md): how any agent finds and installs [pstack](https://github.com/cursor/plugins/tree/main/pstack) and [giggle-stack](https://github.com/nessamurmur/giggle-stack).
-- [`bootstrap.sh`](bootstrap.sh): links the context file, keeps local pstack and giggle-stack copies, and installs pstack for Claude Code. Safe to re-run.
+- [`bootstrap.sh`](bootstrap.sh): links the context file, sets the global pre-push leak check, keeps local pstack and giggle-stack copies, and installs pstack for Claude Code. Safe to re-run. [`docs/pre-push-leak-check.md`](docs/pre-push-leak-check.md) is the setup guide.
 - Machines I sit at also get my [dotfiles](https://github.com/nessamurmur/dotfiles).

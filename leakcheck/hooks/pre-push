@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Refuse a push when the leak scan finds a hit. There is no bypass flag.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(git rev-parse --show-toplevel)"
+zero=0000000000000000000000000000000000000000
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n "${local_sha:-}" ]] || continue
+  if [[ "$local_sha" == "$zero" ]]; then
+    continue
+  fi
+  if [[ "$remote_sha" == "$zero" ]]; then
+    "$root/scan.sh" --source "$repo" --new-branch "$local_sha"
+  else
+    "$root/scan.sh" --source "$repo" --range "${remote_sha}..${local_sha}"
+  fi
+done

@@ -1,0 +1,79 @@
+title = "home leak check"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "bare-nj"
+description = "Bare initials NJ"
+regex = '''\bNJ\b'''
+keywords = ["NJ"]
+
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  # reason: a plugin manifest names its publisher in the author field
+  '''(?:^|/)plugin\.json$''',
+]
+regexes = [
+  # reason: the author field is a publisher name, not a status line
+  '''"author"[[:space:]]*:[[:space:]]*"[^"\n]*"''',
+]
+
+[[rules]]
+id = "email-address"
+description = "Email address"
+regex = '''(?:^|[^A-Za-z0-9:/])[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'''
+keywords = ["@"]
+
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = [
+  # reason: RFC 2606 reserves example.com, example.org, and example.net for documents
+  '''(?i)@(?:[A-Za-z0-9-]+\.)?example\.(?:com|org|net)\b''',
+  # reason: GitHub writes this address on commits and it is not a private mailbox
+  '''(?i)@users\.noreply\.github\.com\b''',
+  # reason: git SSH remotes use this form and it is not a mailbox
+  '''(?i)git@github\.com\b''',
+]
+
+[[rules]]
+id = "ts-net-host"
+description = "Tailnet hostname ending in ts.net"
+regex = '''(?i)\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.ts\.net\b'''
+keywords = ["ts.net"]
+
+[[rules]]
+id = "private-box-path"
+description = "Private box path"
+regex = '''/(?:(workspace)|home/(box)|cursor/(stores))(?:/|[\s"')\],.;:]|$)'''
+secretGroup = 2
+keywords = ["/workspace", "/home/box", "/cursor/stores"]
+
+[[rules]]
+id = "private-ipv4"
+description = "RFC 1918 or 100.64/10 address"
+regex = '''(?:^|[^0-9])(?:10\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|192\.168\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|172\.(?:1[6-9]|2[0-9]|3[0-1])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])|100\.(?:6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9]))(?:[^0-9]|$)'''
+keywords = ["10.", "192.168.", "172.", "100."]
+
+[[rules]]
+id = "tracker-id"
+description = "Tracker id next to a ticket word"
+regex = '''(?:(?i:ticket|issue|fixes|closes|resolves|linear)\b[^\n]{0,48})[A-Z]{2,5}-[0-9]+\b|\b[A-Z]{2,5}-[0-9]+\b[^\n]{0,48}(?i:\b(?:ticket|issue)\b)'''
+keywords = ["ticket", "issue", "fixes", "closes", "resolves", "linear"]
+
+[[rules]]
+id = "session-marker"
+description = "Chat or agent session link"
+regex = '''https?://(?:www\.)?claude\.ai/|https?://(?:www\.)?cursor\.com/agents(?:/|\b)'''
+keywords = ["claude.ai", "cursor.com/agents"]
+
+[[allowlists]]
+description = "Files that contain the patterns on purpose"
+paths = [
+  # reason: this file quotes the patterns it detects, so a scan of it reports its own rules
+  '''(?:^|/)leakcheck/gitleaks\.toml$''',
+  # reason: fixture files are the cases the scanner should catch, and leakcheck/test-fixtures.sh scans them on purpose
+  '''(?:^|/)leakcheck/fixtures/''',
+]

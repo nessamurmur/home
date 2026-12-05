@@ -48,6 +48,12 @@ links() {
     && pass "links: second run exit 0" || fail "links: second run exit $?"
   if grep -qv '^ok ' "$out/links-run2.txt"; then fail "links: second run changed something (see links-run2.txt)"
   else pass "links: second run printed only 'ok' lines (idempotent)"; fi
+  local hp
+  hp=$(git config --file "$h/.gitconfig" --get core.hooksPath || true)
+  [[ "$hp" == "$repo/leakcheck/hooks" ]] && pass "links: core.hooksPath is leakcheck/hooks" \
+    || fail "links: core.hooksPath is '$hp'"
+  [[ -x "$repo/leakcheck/hooks/pre-push" ]] && pass "links: pre-push hook is executable" \
+    || fail "links: pre-push hook is not executable"
   (cd "$h" && find . -mindepth 1 -printf '%p %l\n' | sort) >"$out/links-home-tree.txt"
 }
 
@@ -72,6 +78,12 @@ pstack() {
     && pass "pstack: second run exit 0" || fail "pstack: second run exit $?"
   grep -q "^updated $share" "$out/pstack-run2.txt" && pass "pstack: second run updated in place" \
     || fail "pstack: second run did not report 'updated'"
+  [[ -x "$h/.local/share/leakcheck/gitleaks" ]] && pass "pstack: pinned scanner installed" \
+    || fail "pstack: pinned scanner missing"
+  [[ "$("$h/.local/share/leakcheck/gitleaks" version 2>/dev/null || true)" == "8.30.1" ]] \
+    && pass "pstack: scanner version is 8.30.1" || fail "pstack: scanner version is not 8.30.1"
+  grep -q "^ok      gitleaks" "$out/pstack-run2.txt" && pass "pstack: second run left the scanner in place" \
+    || fail "pstack: second run did not report 'ok      gitleaks'"
 }
 
 # Claims in the docs themselves: every markdown link resolves, and "What I'm working on" is current.
