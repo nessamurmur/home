@@ -569,7 +569,7 @@ scan_commit_extras() {
   for c in "$@"; do
     [[ -z "$c" ]] && continue
     parent=$(parent_of "$source" "$c")
-    git -C "$source" log -1 --format=%B "$c" | scan_text_blob "$source" commit "$c"
+    git -C "$source" log -1 --format=%B "$c" | strip_identity_trailers | scan_text_blob "$source" commit "$c"
     names=$(mktemp)
     git -C "$source" diff --name-only --no-renames --diff-filter=A "$parent" "$c" >"$names" || true
     scan_path_names "$source" "$names"
@@ -590,9 +590,14 @@ scan_commit_extras() {
   scan_added_paragraphs "$source" "$@"
 }
 
+# Co-authored-by and Signed-off-by are identity lines, same as the author header.
+strip_identity_trailers() {
+  awk '/^[A-Za-z][A-Za-z0-9-]*-by: / { next } { print }'
+}
+
 scan_tag_object() {
   local source=$1 sha=$2 name=$3
-  git -C "$source" cat-file tag "$sha" | awk 'p { print } /^$/ { p = 1 }' | scan_text_blob "$source" tag "$name"
+  git -C "$source" cat-file tag "$sha" | awk 'p { print } /^$/ { p = 1 }' | strip_identity_trailers | scan_text_blob "$source" tag "$name"
 }
 
 main() {

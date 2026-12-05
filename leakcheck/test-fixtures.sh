@@ -471,6 +471,30 @@ grep -q "path:${path_name}:email-address" "$mtp/path.txt" || bad "message-tag-pa
 rm -rf "$mtp"
 say "ok message-tag-path"
 
+# identity-trailer: a Co-authored-by line is an identity trailer, not message text.
+ident=$(mktemp -d)
+git init -q -b main "$ident/src"
+git_id "$ident/src"
+git init -q --bare "$ident/dest.git"
+echo clean >"$ident/src/README.md"
+git -C "$ident/src" add README.md
+who=$(printf '%s <%s@%s.%s>' Quinn quinn quinnmail example)
+git -C "$ident/src" commit -q -m "note
+
+Co-authored-by: ${who}"
+if ! LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push -q "$ident/dest.git" HEAD:refs/heads/main; then
+  bad "identity-trailer: a co-author line was scanned"
+fi
+git -C "$ident/src" commit -q --allow-empty -m "write to ${who}"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$ident/src" -c core.hooksPath="$root/hooks" push "$ident/dest.git" HEAD:refs/heads/body >"$ident/body.txt" 2>&1
+ident_code=$?
+set -e
+[[ $ident_code -ne 0 ]] || bad "identity-trailer: a mailbox in the message body was accepted"
+grep -q 'commit:.*:email-address' "$ident/body.txt" || bad "identity-trailer: body mailbox was not reported"
+rm -rf "$ident"
+say "ok identity-trailer"
+
 # local-hooks-path: doctor names a repository whose own hooks path hides the scan.
 lhp=$(mktemp -d)
 mkdir -p "$lhp/home/src"

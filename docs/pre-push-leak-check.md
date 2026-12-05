@@ -21,7 +21,7 @@ A repository can set its own `core.hooksPath`. Husky does this, and so does `git
 
 The push is refused when the scanner exits non-zero and writes no report. Only gitleaks 8.30.1 is accepted. An empty report from that scanner is a clean scan. The push is also refused when the tree contains a `.gitleaksignore` file. A `gitleaks:allow` comment does not hide a hit. A new branch is scanned even when another remote already has the commits. Lines added only in a merge resolution are part of the scan. A force-push whose remote commit is not in this clone is scanned as a new branch.
 
-The scan reads added lines, including the new path of a rename, commit messages, annotated tag messages, added file and directory names, and the printable strings in a binary file. It does not read the author or committer header. `HOME` selects `~/.config/leakcheck/denylist.txt` and the installed scanner. An empty denylist file means there are no private terms.
+The scan reads added lines, including the new path of a rename, commit messages, annotated tag messages, added file and directory names, and the printable strings in a binary file. It does not read the author or committer header, or identity trailers such as `Co-authored-by` and `Signed-off-by`. A mailbox written in the message body is still scanned. `HOME` selects `~/.config/leakcheck/denylist.txt` and the installed scanner. An empty denylist file means there are no private terms.
 
 ## Read a hit
 
