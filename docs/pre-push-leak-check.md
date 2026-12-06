@@ -74,7 +74,7 @@ paths = [
 
 ## Run the same check in CI
 
-Call the composite action from the repository you want to scan. Check out the full history first so the range is available.
+Call the composite action from the repository you want to scan. Check out the full history first so the range is available. Bind the event values with `env`. The `run` script reads the shell variables.
 
 ```yaml
 on:
@@ -89,15 +89,22 @@ jobs:
           fetch-depth: 0
       - id: range
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SHA: ${{ github.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "range=${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
-            echo "range=origin/${{ github.event.repository.default_branch }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          elif git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            echo "range=${{ github.event.before }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            printf 'range=%s..%s\n' "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          elif [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            printf 'range=origin/%s..%s\n' "$DEFAULT_BRANCH" "$SHA" >> "$GITHUB_OUTPUT"
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            printf 'range=%s..%s\n' "$BEFORE" "$SHA" >> "$GITHUB_OUTPUT"
           else
-            echo "range=origin/${{ github.event.repository.default_branch }}..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+            printf 'range=origin/%s..%s\n' "$DEFAULT_BRANCH" "$SHA" >> "$GITHUB_OUTPUT"
           fi
       - uses: nessamurmur/home/leakcheck@main
         with:
