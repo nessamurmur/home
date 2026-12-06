@@ -275,30 +275,59 @@ update-fail() {
   echo "== update-fail" | tee -a "$out/summary.txt"
   local scanner_src=""
 
-  git_identity() {
-    git -C "$1" config user.email "test@example.com"
-    git -C "$1" config user.name "test"
+  git_identity() { # git_identity <home> <repo>
+    isolated "$1" git -C "$2" config user.email "test@example.com"
+    isolated "$1" git -C "$2" config user.name "test"
   }
 
-  broken_repo() { # broken_repo <path>
-    git init -q -b main "$1"
-    git_identity "$1"
-    echo x >"$1/f"
-    git -C "$1" add f
-    git -C "$1" commit -qm init
-    git -C "$1" remote add origin "$1.missing.git"
+  broken_repo() { # broken_repo <home> <path>
+    isolated "$1" git init -q -b main "$2"
+    git_identity "$1" "$2"
+    echo x >"$2/f"
+    isolated "$1" git -C "$2" add f
+    isolated "$1" git -C "$2" commit -qm init
+    isolated "$1" git -C "$2" remote add origin "$2.missing.git"
   }
 
-  good_repo() { # good_repo <path>
-    local bare="$1.origin.git"
-    git init -q --bare "$bare"
-    git init -q -b main "$1"
-    git_identity "$1"
-    echo x >"$1/f"
-    git -C "$1" add f
-    git -C "$1" commit -qm init
-    git -C "$1" remote add origin "$bare"
-    git -C "$1" push -q -u origin HEAD:refs/heads/main
+  good_repo() { # good_repo <home> <path>
+    local bare="$2.origin.git"
+    isolated "$1" git init -q --bare "$bare"
+    isolated "$1" git init -q -b main "$2"
+    git_identity "$1" "$2"
+    echo x >"$2/f"
+    isolated "$1" git -C "$2" add f
+    isolated "$1" git -C "$2" commit -qm init
+    isolated "$1" git -C "$2" remote add origin "$bare"
+    isolated "$1" git -C "$2" push -q -u origin HEAD:refs/heads/main
+  }
+
+  # A caller git config that signs commits, or points hooks at the leak check,
+  # must not fail these repos. The failure line would name bootstrap.sh.
+  fixture_ignores_caller_git() {
+    local poison="$scratch/git-poison" home="$scratch/home-sign"
+    local share="$home/.local/share/cursor-plugins"
+    local giggle="$share/giggle-stack"
+    mkdir -p "$poison" "$(dirname "$share")"
+    printf '%s\n' \
+      '[commit]' '	gpgsign = true' \
+      '[gpg]' '	program = /bin/false' \
+      '[core]' '	hooksPath = /no/such/hooks' \
+      '[init]' '	templateDir = /no/such/template' \
+      '[url "https://example.invalid/"]' '	insteadOf = https://github.com/' \
+      >"$poison/.gitconfig"
+    (
+      HOME="$poison" GIT_CONFIG_GLOBAL="$poison/.gitconfig" \
+        broken_repo "$home" "$share"
+      HOME="$poison" GIT_CONFIG_GLOBAL="$poison/.gitconfig" \
+        good_repo "$home" "$giggle"
+    )
+    if git --git-dir "$share/.git" rev-parse --verify --quiet HEAD >/dev/null \
+      && git --git-dir "$giggle/.git" rev-parse --verify --quiet HEAD >/dev/null \
+      && git --git-dir "$giggle/.git" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+      pass "update-fail: fixture repos ignore the caller git config"
+    else
+      fail "update-fail: fixture repos used the caller git config (signing, hooks, or template)"
+    fi
   }
 
   run_past() { # run_past <commit> <slug> <giggle 0|1> <what failed>
@@ -312,9 +341,9 @@ update-fail() {
       return
     fi
     chmod +x "$tree/bootstrap.sh"
-    broken_repo "$share"
+    broken_repo "$home" "$share"
     if [[ "$with_giggle" -eq 1 ]]; then
-      broken_repo "$share/giggle-stack"
+      broken_repo "$home" "$share/giggle-stack"
     fi
     log="$out/update-fail-past-$slug.txt"
     GIT_TERMINAL_PROMPT=0 isolated "$home" "$tree/bootstrap.sh" >"$log" 2>&1 || code=$?
@@ -344,10 +373,10 @@ update-fail() {
       cp -a "$scanner_src/." "$home/.local/share/leakcheck/"
     fi
     if [[ "$mode" == pstack ]]; then
-      broken_repo "$share"
+      broken_repo "$home" "$share"
     else
-      good_repo "$share"
-      broken_repo "$giggle"
+      good_repo "$home" "$share"
+      broken_repo "$home" "$giggle"
     fi
     log="$out/update-fail-$mode.txt"
     GIT_TERMINAL_PROMPT=0 isolated "$home" "$repo/bootstrap.sh" >"$log" 2>&1 || code=$?
@@ -379,6 +408,7 @@ update-fail() {
     fi
   }
 
+  fixture_ignores_caller_git
   run_past e1248a2af82f19a00eefb32cb67aac402c0a850f e1248a2 0 \
     "the pstack copy cannot be updated"
   run_past e9c492b191538aff26d36422975ddbfe695a9ed0 e9c492b 1 \
