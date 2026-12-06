@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -57,6 +58,14 @@ class RuleTests(unittest.TestCase):
         merge = [("abc1234", "Merge branch 'main' into nes-9-thing\n")]
         self.assertEqual(self.meta(branch="nes-9-thing", commits=merge), [])
         self.assertEqual(self.meta(branch="nes-9-thing", title="Do nes-9 work"), ["ticket-id"])
+        self.assertEqual(self.meta(branch="nes-9-thing", title="Port nes-9-thingy"), ["ticket-id"])
+        self.assertEqual(self.meta(branch="nes-9-thing", title="Pair nes-9-thing with nes-10"), ["ticket-id"])
+
+    def test_branch_reference_does_not_hide_other_rules(self):
+        self.assertEqual(self.meta(branch="docs/shipley", body=SCAN + "From docs/shipley.\n"), ["deny-name"])
+        self.assertEqual(self.meta(branch="nes-9-samwise", title="Merge nes-9-samwise"), ["deny-name"])
+        merge = [("abc1234", "Merge branch 'main' into docs/shipley\n")]
+        self.assertEqual(self.meta(branch="docs/shipley", commits=merge), ["deny-name"])
 
     def test_decision_ids(self):
         self.assertEqual(self.meta(title="Per D-ops-12"), ["decision-id"])
@@ -107,11 +116,14 @@ class GitTests(unittest.TestCase):
         self.git("commit", "-q", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
-    def run_main(self, *extra, body=SCAN, branch="garden/demo", title="Add a demo"):
+    def run_main(self, *extra, body=SCAN, branch="garden/demo", title="Add a demo", actions=False):
         bodyfile = Path(self.repo, ".git", "body.md")
         bodyfile.write_text(body, encoding="utf-8")
         out = io.StringIO()
-        with redirect_stdout(out):
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_ACTIONS"}
+        if actions:
+            env["GITHUB_ACTIONS"] = "true"
+        with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(out):
             code = pr_lint.main(["pr", "--repo", self.repo, "--branch", branch, "--title", title,
                                  "--body-file", str(bodyfile), *extra])
         return code, out.getvalue()
@@ -126,6 +138,17 @@ class GitTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("[scan-block]", out)
         self.assertIn("[ticket-id]", out)
+
+    def test_actions_output_keeps_plain_lines(self):
+        self.git("checkout", "-q", "-b", "garden/demo")
+        self.write("a.txt", "a\n")
+        head = self.commit("Add a")
+        for actions in (False, True):
+            with self.subTest(actions=actions):
+                code, out = self.run_main("--head", head, "--base-sha", self.base, body="none", actions=actions)
+                self.assertEqual(code, 1, out)
+                self.assertIn("ERROR [scan-block]", out)
+                self.assertEqual("::error title=pr-lint scan-block::" in out, actions, out)
 
     def test_commit_messages_are_scanned(self):
         self.git("checkout", "-q", "-b", "garden/demo")
@@ -182,6 +205,31 @@ class GitTests(unittest.TestCase):
         cfg["doc_shas"]["ignore_values"] = ["4ba69d4"]
         cfg["doc_shas"]["ignore_paths"] = ["NOTES.md"]
         self.assertEqual(pr_lint.doc_sha_findings(head, head, cfg, cwd=self.repo), [])
+
+    def test_doc_shas_any_case(self):
+        good = self.base
+        self.git("checkout", "-q", "-b", "side")
+        self.write("s.txt", "s\n")
+        side = self.commit("Side work")
+        self.git("checkout", "-q", "main")
+        self.write("NOTES.md", f"Landed in {good[:7].upper()} and {good.upper()}.\n")
+        head = self.commit("Notes")
+        self.assertEqual(pr_lint.doc_sha_findings(head, head, CFG, cwd=self.repo), [])
+        self.write("NOTES.md", f"Side {side[:7].upper()}.\nFull {side.upper()}.\nGone 4BA69D4.\n")
+        head = self.commit("More notes")
+        found = pr_lint.doc_sha_findings(head, head, CFG, cwd=self.repo)
+        self.assertEqual([f.where for f in found], ["NOTES.md:1", "NOTES.md:2", "NOTES.md:3"])
+        self.assertIn(f"{side[:7].upper()} is not reachable", found[0].message)
+        self.assertIn(f"{side.upper()} is not reachable", found[1].message)
+        self.assertIn("4BA69D4 does not name a commit", found[2].message)
+
+    def test_doc_shas_skip_css_colours(self):
+        self.write("NOTES.md", "Use #1a2b3c4d or #1A2B3C4D for the overlay.\nGone 1a2b3c4d and #4ba69d4.\n")
+        head = self.commit("Notes")
+        found = pr_lint.doc_sha_findings(head, head, CFG, cwd=self.repo)
+        self.assertEqual([f.where for f in found], ["NOTES.md:2", "NOTES.md:2"])
+        self.assertIn("1a2b3c4d does not name a commit", found[0].message)
+        self.assertIn("4ba69d4 does not name a commit", found[1].message)
 
 
 if __name__ == "__main__":

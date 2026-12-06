@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_CONFIG = HERE / "config.json"
-HEX = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+HEX = re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{7,40}(?![0-9A-Za-z])")
 
 
 class Finding:
@@ -84,14 +84,20 @@ def text_rules(cfg):
     return rules
 
 
+def names_branch(line, start, branch):
+    """True when line quotes the whole branch name starting at start."""
+    end = start + len(branch)
+    return bool(branch) and line.startswith(branch, start) and not re.match(r"[A-Za-z0-9_/-]", line[end:end + 1])
+
+
 def text_findings(where, text, cfg, branch=""):
-    """Scan one piece of text. The PR's own branch name may carry a ticket key."""
-    if branch:
-        text = text.replace(branch, " ")
+    """Scan one piece of text. A ticket key that starts a quote of the PR's own branch is allowed."""
     out, seen = [], set()
     for rule_id, label, rx in text_rules(cfg):
         for lineno, line in enumerate((text or "").splitlines(), 1):
             for m in rx.finditer(line):
+                if rule_id == "ticket-id" and names_branch(line, m.start(), branch):
+                    continue
                 key = (rule_id, lineno, m.group(0).lower())
                 if key in seen:
                     continue
@@ -157,7 +163,7 @@ def size_findings(base_sha, head, cfg, cwd=None):
 
 def doc_sha_findings(base_sha, head, cfg, cwd=None):
     ignore_paths = cfg["doc_shas"]["ignore_paths"]
-    ignore_values = set(cfg["doc_shas"]["ignore_values"])
+    ignore_values = {v.lower() for v in cfg["doc_shas"]["ignore_values"]}
     files = git("ls-tree", "-r", "--name-only", head, cwd=cwd).stdout.splitlines()
     out, cache = [], {}
     for path in files:
@@ -166,19 +172,21 @@ def doc_sha_findings(base_sha, head, cfg, cwd=None):
         text = git("show", f"{head}:{path}", cwd=cwd).stdout
         for lineno, line in enumerate(text.splitlines(), 1):
             for m in HEX.finditer(line):
-                token = m.group(0)
-                if token in ignore_values or not re.search(r"[a-f]", token) or not re.search(r"[0-9]", token):
+                token, sha = m.group(0), m.group(0).lower()
+                if sha in ignore_values or not re.search(r"[a-f]", sha) or not re.search(r"[0-9]", sha):
                     continue
-                if token not in cache:
-                    res = git("rev-parse", "--verify", "-q", f"{token}^{{commit}}", cwd=cwd, check=False)
+                if len(sha) == 8 and line[m.start() - 1:m.start()] == "#":
+                    continue
+                if sha not in cache:
+                    res = git("rev-parse", "--verify", "-q", f"{sha}^{{commit}}", cwd=cwd, check=False)
                     if res.returncode:
-                        cache[token] = "does not name a commit in this repository"
+                        cache[sha] = "does not name a commit in this repository"
                     elif git("merge-base", "--is-ancestor", res.stdout.strip(), base_sha, cwd=cwd, check=False).returncode:
-                        cache[token] = "is not reachable from the base branch"
+                        cache[sha] = "is not reachable from the base branch"
                     else:
-                        cache[token] = ""
-                if cache[token]:
-                    out.append(Finding("doc-sha", f"{path}:{lineno}: {token} {cache[token]}.", where=f"{path}:{lineno}"))
+                        cache[sha] = ""
+                if cache[sha]:
+                    out.append(Finding("doc-sha", f"{path}:{lineno}: {token} {cache[sha]}.", where=f"{path}:{lineno}"))
     return out
 
 

@@ -94,7 +94,7 @@
     "*.spec.*"
   ],
   "doc_shas": {
-    "_about": "Every 7-40 character hex commit id quoted in a tracked .md file must name a commit reachable from the base branch. Tokens without both a digit and a letter a-f are skipped.",
+    "_about": "Every 7-40 character hex commit id, in either case, quoted in a tracked .md file must name a commit reachable from the base branch. Tokens without both a digit and a letter a-f, and #RRGGBBAA colours, are skipped.",
     "ignore_paths": [],
     "ignore_values": []
   }
