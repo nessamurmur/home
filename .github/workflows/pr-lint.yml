@@ -1,0 +1,50 @@
+name: pr-lint
+
+# Checks pull request metadata and the commit ids quoted in docs.
+# The rules and lists are in .github/pr-lint/config.json.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Run the base branch's copy of the check when it has one, so a pull
+      # request cannot loosen the rules it is checked against.
+      - name: Check title, description, branch, commits and size
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          dir=.github/pr-lint
+          if git cat-file -e "origin/$BASE_REF:$dir/pr_lint.py" 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/base"
+            git archive "origin/$BASE_REF" "$dir" | tar -x -C "$RUNNER_TEMP/base"
+            dir="$RUNNER_TEMP/base/$dir"
+          fi
+          python3 "$dir/pr_lint.py" pr --github
+
+  doc-shas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check commit ids quoted in Markdown
+        run: python3 .github/pr-lint/pr_lint.py doc-shas --github
+
+  pr-lint-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests for the check
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s .github/pr-lint -p 'test_*.py' -v

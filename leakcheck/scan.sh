@@ -243,7 +243,9 @@ build_config() {
       printf 'description = "Fixture files in the home checkout"\n'
       printf 'paths = [\n'
       printf '  # reason: fixture files are the cases the scanner should catch, and the fixture test scans them on purpose\n'
-      printf '  %s\n' "'''(?:^|/)leakcheck/fixtures/'''"
+      printf '  %s,\n' "'''(?:^|/)leakcheck/fixtures/'''"
+      printf '  # reason: the pull request check lists these patterns as its deny list and tests them on synthetic text\n'
+      printf '  %s\n' "'''(?:^|/)\\.github/pr-lint/(?:config\\.json|test_pr_lint\\.py|fixtures/[^/]+\\.json)$'''"
       printf ']\n'
     fi
     if [[ -n "$deny" ]]; then

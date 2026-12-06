@@ -653,6 +653,28 @@ grep -q '^else/secret\.txt:.*:github-pat$' "$ren/hits.txt" || bad "skipped-files
 rm -rf "$skip" "$attr" "$ren"
 say "ok skipped-files"
 
+# pr-lint-allowlist: the pr-lint fixture exemption covers only the named files in the home checkout.
+plx=$(mktemp -d)
+mkdir -p "$plx/.github/pr-lint/fixtures"
+for f in config.json test_pr_lint.py fixtures/good.json config.json.bak test_pr_lint.py~ fixtures/good.json.orig; do
+  token_line >"$plx/.github/pr-lint/$f"
+done
+LEAKCHECK_DENYLIST="$empty" run_gitleaks "$plx" "" 1 "$repo" >"$plx/home.txt" || true
+for f in config.json test_pr_lint.py fixtures/good.json; do
+  if grep -q "^\.github/pr-lint/${f//./\\.}:" "$plx/home.txt"; then
+    bad "pr-lint-allowlist: $f in the home checkout was scanned"
+  fi
+done
+for f in config.json.bak 'test_pr_lint.py~' fixtures/good.json.orig; do
+  grep -q "^\.github/pr-lint/${f//./\\.}:.*:github-pat$" "$plx/home.txt" || bad "pr-lint-allowlist: backup $f was not reported"
+done
+LEAKCHECK_DENYLIST="$empty" run_gitleaks "$plx" "" 1 "$plx" >"$plx/other.txt" || true
+for f in config.json test_pr_lint.py fixtures/good.json; do
+  grep -q "^\.github/pr-lint/${f//./\\.}:.*:github-pat$" "$plx/other.txt" || bad "pr-lint-allowlist: $f in another repository was not reported"
+done
+rm -rf "$plx"
+say "ok pr-lint-allowlist"
+
 # scanner-pin: a program that is not gitleaks 8.30.1 does not count as a clean scan.
 pin=$(mktemp -d)
 token_line >"$pin/a.txt"

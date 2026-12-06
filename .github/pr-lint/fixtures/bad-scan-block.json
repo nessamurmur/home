@@ -1,0 +1,14 @@
+{
+  "branch": "garden/tidy-docs",
+  "title": "Tidy the docs",
+  "body": "## Summary\n\nNo scan here.\n",
+  "commits": [
+    [
+      "d4e5f6a",
+      "Tidy the docs"
+    ]
+  ],
+  "expect": [
+    "scan-block"
+  ]
+}

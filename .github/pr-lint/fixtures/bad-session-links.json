@@ -1,0 +1,14 @@
+{
+  "branch": "garden/tidy-docs",
+  "title": "Tidy the docs",
+  "body": "Run: https://cursor.com/agents?id=bc-0123abcd-4567\nChat: https://claude.ai/code/session_01AbCdEf\nAlso grokbot://chat/1\n\nPublic-safety scan: 0 grep hits, 0 fixed, 0 kept\nBlockers left: none\n",
+  "commits": [
+    [
+      "a7b8c9d",
+      "Tidy the docs"
+    ]
+  ],
+  "expect": [
+    "session-link"
+  ]
+}
