@@ -17,3 +17,14 @@ Verify changes with the `verify-home` skill at `.claude/skills/verify-home/` (pl
 `bootstrap.sh` sets `core.hooksPath` to `leakcheck/hooks`. The `pre-push` hook scans the commits being pushed and exits 1 when it finds a hit, then runs the repository's own hook and the hook directory bootstrap replaced. A repository-local `core.hooksPath` hides the check. Do not pass `--no-verify` to git. Do not point `LEAKCHECK_GITLEAKS` at another program. The setup steps are in [`docs/pre-push-leak-check.md`](docs/pre-push-leak-check.md).
 
 A later check can block on added documentation lines. The function is `review_added_doc_lines` in `leakcheck/docstage.sh`. It reads `path:line:text` records on stdin, one per added line in a `*.md` file, a file under `docs/`, or a file named `AGENTS.md`. Exit 0 passes. Exit 1 blocks, and stdout lists `path:line:rule` for each hit. The function returns 0 until that check exists.
+
+## Pull request check
+
+The `pr-lint` workflow (`.github/workflows/pr-lint.yml`) runs on every pull request. The script and its settings are in `.github/pr-lint/`. It fails when:
+
+- the description has no `Public-safety scan:` line and no `Blockers left:` line;
+- the branch name is not `nes-<N>-<slug>`, `docs/<slug>` or `garden/<slug>`;
+- the title, description or a commit message contains a ticket id, a decision id, an agent session or chat link, a machine path, or a name on the deny list in `config.json`. The branch name may carry the ticket key;
+- the branch is behind the base branch.
+
+It warns when the change has more than about 400 changed lines outside test paths. The `doc-shas` job fails when a `*.md` file quotes a commit id that is not on the base branch. Run the unit tests with `python3 -m unittest discover -s .github/pr-lint -p 'test_*.py'`.

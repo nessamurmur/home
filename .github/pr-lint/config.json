@@ -1,0 +1,101 @@
+{
+  "_about": "Settings for pr_lint.py. The lists under patterns and deny_list are the check's deny list: they name what must never appear in a pull request title, description or commit message. They are not documentation.",
+  "branch_patterns": [
+    "nes-[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*",
+    "docs/[a-z0-9]+(?:[-.][a-z0-9]+)*",
+    "garden/[a-z0-9]+(?:[-.][a-z0-9]+)*"
+  ],
+  "branch_examples": [
+    "nes-<N>-<slug>",
+    "docs/<slug>",
+    "garden/<slug>"
+  ],
+  "ticket_prefixes": [
+    "NES",
+    "SAM"
+  ],
+  "patterns": {
+    "decision-id": {
+      "label": "decision id",
+      "case_sensitive": true,
+      "regexes": [
+        "(?<![A-Za-z0-9])D-(?:[A-Za-z]+-)?[0-9]+(?![0-9])"
+      ]
+    },
+    "session-link": {
+      "label": "agent session or chat link",
+      "regexes": [
+        "cursor\\.com/agents",
+        "(?<![A-Za-z0-9])bc-[0-9a-f]{8}",
+        "claude\\.ai/code/session",
+        "grokbot://"
+      ]
+    },
+    "box-path": {
+      "label": "machine or checkout path",
+      "regexes": [
+        "/workspace(?![A-Za-z0-9_.-])",
+        "/home/box(?![A-Za-z0-9_.-])"
+      ]
+    }
+  },
+  "deny_list": {
+    "_about": "Deny list of internal bot and tool names. names match in any case; names_case_sensitive are ordinary words too, so only the capitalised form matches.",
+    "names": [
+      "Bugsy",
+      "bugsybunny",
+      "Shipley",
+      "Engeleada",
+      "samwise",
+      "dr eggbot",
+      "eggbot",
+      "tinkabot",
+      "Mutualis",
+      "Moony",
+      "Revlin",
+      "Investo",
+      "Nuggie",
+      "RiRi",
+      "Shoppee",
+      "P.I.S.T.",
+      "Jev"
+    ],
+    "names_case_sensitive": [
+      "Ginger",
+      "Docket",
+      "Spike",
+      "Skillet",
+      "Prism",
+      "Kerning",
+      "Hook",
+      "Sprout",
+      "Homie",
+      "Stacks",
+      "Dirk",
+      "PIST",
+      "Typesafe",
+      "TypeSafe"
+    ]
+  },
+  "size_warn_lines": 400,
+  "test_globs": [
+    "tests/*",
+    "test/*",
+    "*/tests/*",
+    "*/test/*",
+    "fixtures/*",
+    "*/fixtures/*",
+    "test-*",
+    "*/test-*",
+    "test_*",
+    "*/test_*",
+    "*_test.*",
+    "*.test.*",
+    "*.spec.*"
+  ],
+  "doc_shas": {
+    "_about": "Every 7-40 character hex commit id quoted in a tracked .md file must name a commit reachable from the base branch. Tokens without both a digit and a letter a-f are skipped.",
+    "ignore_paths": [],
+    "ignore_values": []
+  }
+}

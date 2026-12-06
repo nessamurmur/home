@@ -1,0 +1,12 @@
+{
+  "branch": "nes-12-add-check",
+  "title": "Add a metadata check",
+  "body": "- Public-safety scan: 3 grep hits, 1 fixed, 2 kept (why: test data)\n- Blockers left: none\n",
+  "commits": [
+    [
+      "b2c3d4e",
+      "Merge branch 'nes-12-add-check' into main"
+    ]
+  ],
+  "expect": []
+}

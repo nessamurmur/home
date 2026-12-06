@@ -1,0 +1,14 @@
+{
+  "branch": "cursor/quick-change-1a2b",
+  "title": "Tidy the docs",
+  "body": "Public-safety scan: 0 grep hits, 0 fixed, 0 kept\nBlockers left: none\n",
+  "commits": [
+    [
+      "e5f6a7b",
+      "Tidy the docs"
+    ]
+  ],
+  "expect": [
+    "branch-name"
+  ]
+}
