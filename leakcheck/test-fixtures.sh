@@ -89,6 +89,12 @@ need wrap.md denylist-context
 need edges.md private-box-path
 need edges.md tracker-id
 need edges.md email-address
+need context.md private-checkout
+need context.md decision-ledger
+paths=$(grep -c '^context\.md:[0-9][0-9]*:private-checkout$' "$hits" || true)
+[[ "$paths" -eq 2 ]] || bad "expected 2 private checkouts, got $paths"
+paths=$(grep -c '^context\.md:[0-9][0-9]*:decision-ledger$' "$hits" || true)
+[[ "$paths" -eq 2 ]] || bad "expected 2 ledger references, got $paths"
 
 if grep -q '^negatives\.md:' "$hits"; then
   bad "negatives.md produced a hit"
@@ -153,6 +159,62 @@ lines=$(added_doc_lines "$docrepo" "$sha")
 printf '%s\n' "$lines" | grep -q '^README\.md:2:two$' || bad "added doc line was not path:line:text"
 printf 'README.md:1:hello\n' | review_added_doc_lines || bad "doc stage did not pass"
 rm -rf "$docrepo"
+
+# public-context: the doc stage used to drop its input and return 0.
+# The same two rules apply to commit messages.
+printf 'README.md:1:Use ~/%s/%s\n' code home | review_added_doc_lines || bad "public checkout path was blocked"
+printf 'README.md:1:Look in ~/%s for clones\n' projects | review_added_doc_lines || bad "tilde projects was blocked"
+printf 'README.md:1:%s-17 stays\n' QR | review_added_doc_lines || bad "two-letter id was blocked"
+printf 'README.md:1:%s-256 stays\n' SHA | review_added_doc_lines || bad "hash name was blocked"
+n=0
+: >"$work/stage.txt"
+while IFS= read -r text || [[ -n $text ]]; do
+  n=$((n + 1))
+  [[ -z $text ]] && continue
+  printf 'context.md:%s:%s\n' "$n" "$text"
+done <"$root/fixtures/context.md" | review_added_doc_lines >"$work/stage.txt" || true
+grep '^context.md:' "$hits" | sort -u >"$work/context-scan.txt"
+sort -u "$work/stage.txt" >"$work/context-stage.txt"
+if ! cmp -s "$work/context-scan.txt" "$work/context-stage.txt"; then
+  bad "doc stage and scanner disagree on context.md"
+  diff -u "$work/context-scan.txt" "$work/context-stage.txt" >&2 || true
+fi
+
+path_sha=da81b6b7ba79046774bf5ef0d173788373b0c751
+path_parent=$(git -C "$repo" rev-parse "${path_sha}^")
+if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "${path_parent}..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
+  bad "private-checkout: da81b6b was clean"
+fi
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: README in da81b6b was missed"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: AGENTS in da81b6b was missed"
+grep -q 'use ~/code/home' "$work/path-err.txt" || bad "private-checkout: error did not name ~/code/home"
+if added_doc_lines "$repo" "$path_sha" | review_added_doc_lines >"$work/path-docs.txt"; then
+  bad "review_added_doc_lines returned 0 on da81b6b"
+fi
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the README line in da81b6b"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the AGENTS line in da81b6b"
+
+led_sha=64bbe66710a5660390a8b4e25d1062b181d7562b
+led_parent=$(git -C "$repo" rev-parse "${led_sha}^")
+if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "${led_parent}..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
+  bad "decision-ledger: 64bbe66 was clean"
+fi
+grep -q "^commit:${led_sha}:decision-ledger$" "$work/led-hits.txt" || bad "decision-ledger: commit message was not scanned"
+grep -q 'remove the ledger reference' "$work/led-err.txt" || bad "decision-ledger: error did not name the fix"
+
+wt=$(mktemp -d)
+git -C "$repo" worktree add --detach "$wt" origin/main >/dev/null
+rm -rf "$wt/leakcheck/fixtures"
+if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$wt" --no-git >"$work/main-hits.txt" 2>"$work/main-err.txt"; then
+  bad "origin/main tree is not quiet"
+  cat "$work/main-hits.txt" >&2
+fi
+git -C "$repo" log -1 --format=%B origin/main | strip_identity_trailers | scan_text_blob "$repo" commit main >"$work/main-msg.txt" || true
+if [[ -s $work/main-msg.txt ]]; then
+  bad "origin/main commit message is not quiet"
+  cat "$work/main-msg.txt" >&2
+fi
+git -C "$repo" worktree remove --force "$wt" >/dev/null
 
 git_id() {
   git -C "$1" config user.email "test@example.com"

@@ -17,3 +17,9 @@ Use the shared machine.
 The author isn't taking new clients right now.
 
 The cloud agent wrote the note.
+
+Use ~/code/home for the public checkout.
+
+Look in ~/projects for local clones.
+
+QR-17 stays a two-letter example.
