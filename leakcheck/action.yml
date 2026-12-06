@@ -10,12 +10,18 @@ runs:
   steps:
     - name: Install scanner
       shell: bash
-      run: bash "${{ github.action_path }}/install-gitleaks.sh"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$ACTION_PATH/install-gitleaks.sh"
     - name: Scan
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        WORKSPACE: ${{ github.workspace }}
+        RANGE: ${{ inputs.range }}
       run: |
-        if [ -n "${{ inputs.range }}" ]; then
-          bash "${{ github.action_path }}/scan.sh" --source "${{ github.workspace }}" --range "${{ inputs.range }}"
+        if [ -n "$RANGE" ]; then
+          bash "$ACTION_PATH/scan.sh" --source "$WORKSPACE" --range "$RANGE"
         else
-          bash "${{ github.action_path }}/scan.sh" --source "${{ github.workspace }}" --no-git
+          bash "$ACTION_PATH/scan.sh" --source "$WORKSPACE" --no-git
         fi
