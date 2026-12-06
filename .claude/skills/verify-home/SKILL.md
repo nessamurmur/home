@@ -5,7 +5,7 @@ description: Verify the home repo (bootstrap.sh and the agent-context docs) by r
 
 # verify-home
 
-This repo has two user surfaces: `bootstrap.sh`, which a person runs on a new machine, and the markdown that every agent loads (`global/AGENTS.md`, `global/pstack.md`, `README.md`, `AGENTS.md`). Verifying it means proving the **facts those files state**: that bootstrap links what the README says it links, that it keeps the pstack and giggle-stack copies `global/pstack.md` describes, that it is safe to re-run, that the paths and links resolve, and that "What I'm working on" is current.
+This repo has two user surfaces: `bootstrap.sh`, which a person runs on a new machine, and the markdown that every agent loads (`global/AGENTS.md`, `global/pstack.md`, `README.md`, `AGENTS.md`). Verifying it means proving the **facts those files state**: that bootstrap links what the README says it links, that it keeps the pstack and giggle-stack copies `global/pstack.md` describes, that the clone commands in the docs match the ones `bootstrap.sh` runs, that it is safe to re-run, that the paths and links resolve, and that "What I'm working on" is current.
 
 Every check here is **layer 1: deterministic**. A command settles each claim, with no model involved, and the same input always gives the same verdict. Claims that need judgment against outside evidence, such as "Hermes has no global instructions file", are **not checked yet**. A later layer (Jev through OpenRouter's Decisions API) is planned for those. Until then, report them as unverified. Never report them as passing.
 
@@ -19,7 +19,7 @@ Nothing runs long-lived. `bootstrap.sh` is a short-lived script, so each check m
 Run from the repo root (any worktree works; links point at the checkout you run from):
 
 ```sh
-.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs, order-env, comment-order
+.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs, order-env, comment-order, commands
 .claude/skills/verify-home/verify.sh links      # one feature (always runs doctor first)
 ```
 
@@ -47,6 +47,7 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
   - `links-home-tree.txt`: every path bootstrap made, with symlink targets.
   - `pstack-skills.txt` and `docs-links.txt`: every link with its HTTP code.
   - `giggle-order-seed.txt`: the clone that creates giggle-stack before pstack.
+  - `commands-7e60d16-parent.txt`: the clone commands from the parent of `7e60d16`, which the check catches.
 - **Exit code:** the number of FAIL lines, so `0` means every checked claim held.
 - **Proof standard:**
   - Quote the `summary.txt` lines in your report, and name the evidence dir.
@@ -61,4 +62,4 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
 
 ## Helpers
 
-- `verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
+- `verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|commands|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
