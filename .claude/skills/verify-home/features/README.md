@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the facts the home repo st
 
 - Run from the root of a checkout of this repo.
 - `verify.sh doctor` passes.
-- `links` needs nothing else. `pstack`, `giggle`, `docs`, `order-env` and `comment-order` need the network.
+- `links` needs nothing else. `pstack`, `giggle`, `docs`, `order-env`, `comment-order` and `update-fail` need the network.
 - Never point a check at your real `HOME`. `verify.sh` always makes a throwaway one.
 
 ## Driving conventions
@@ -32,3 +32,4 @@ Each feature file starts with an H1 title and one paragraph describing the claim
 - [pstack local copy](./pstack.md): bootstrap keeps a sparse, updatable pstack clone where `global/pstack.md` says it is.
 - [giggle-stack local copy](./giggle.md): bootstrap keeps a sparse giggle-stack clone inside that checkout, and only after the pstack copy exists.
 - [Doc facts](./docs.md): every markdown link in the docs resolves, and "What I'm working on" is current.
+- [Failed copy update](./update-fail.md): bootstrap exits non-zero when an existing pstack or giggle-stack copy cannot be updated. The scripts at `e1248a2` and `e9c492b` exit 0 in that case.

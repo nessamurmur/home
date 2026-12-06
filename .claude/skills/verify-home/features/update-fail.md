@@ -1,0 +1,32 @@
+# Failed copy update
+
+`bootstrap.sh` exits non-zero when an existing pstack or giggle-stack copy cannot be updated. A re-run must not report success and leave the copy stale.
+
+## Sub-features
+
+- `past-pstack` shows that `e1248a2` exits 0 when the pstack copy's remote is missing.
+- `past-giggle` shows that `e9c492b` exits 0 when the pstack and giggle-stack remotes are missing.
+- `pstack-pull-fails` makes the current script exit non-zero when the pstack remote is missing.
+- `giggle-pull-fails` makes the current script exit non-zero when the pstack copy updates and the giggle-stack remote is missing.
+
+## How to get to it (user POV)
+
+- `./bootstrap.sh`, when `~/.local/share/cursor-plugins` or `~/.local/share/cursor-plugins/giggle-stack` is already a git checkout and `git pull --ff-only` cannot reach its remote.
+
+## Driving it with verify.sh
+
+Preconditions:
+
+- `verify.sh doctor` passes.
+- The clone contains `e1248a2` and `e9c492b`. A shallow clone without those commits fails the past half.
+- Network access, for the pinned scanner install on the current-script half.
+
+- **Past scripts.** Run `.claude/skills/verify-home/verify.sh update-fail`. It extracts each commit's `bootstrap.sh`, points an existing copy at a remote that is not a repository, and runs it in a throwaway HOME. You should see `PASS  update-fail: e1248a2 exits 0 when the pstack copy cannot be updated` and `PASS  update-fail: e9c492b exits 0 when the pstack and giggle-stack copies cannot be updated`.
+- **Current script.** The same run uses the checkout's `bootstrap.sh`. One home has a pstack copy with a missing remote. The next has a pstack copy that pulls from a local remote and a giggle-stack copy with a missing remote. You should see `PASS  update-fail: bootstrap exits non-zero when the pstack copy cannot be updated` and `PASS  update-fail: bootstrap exits non-zero when the giggle-stack copy cannot be updated`.
+- **Proof.** Look in the evidence dir at `update-fail-past-e1248a2.txt`, `update-fail-past-e9c492b.txt`, `update-fail-pstack.txt`, and `update-fail-giggle.txt`.
+
+## Gotchas
+
+- The past half passes when those commits still exit 0. That is the recorded bug. The current half is the regression check.
+- A successful pull is `verify.sh pstack` and `verify.sh giggle`, not this feature.
+- **Unchecked:** a pull that fails for a reason other than a missing remote, such as a diverged local commit.

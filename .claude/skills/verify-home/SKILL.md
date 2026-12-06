@@ -19,11 +19,11 @@ Nothing runs long-lived. `bootstrap.sh` is a short-lived script, so each check m
 Run from the repo root (any worktree works; links point at the checkout you run from):
 
 ```sh
-.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs, order-env, comment-order
+.claude/skills/verify-home/verify.sh            # all: doctor, links, pstack, giggle, docs, order-env, comment-order, update-fail
 .claude/skills/verify-home/verify.sh links      # one feature (always runs doctor first)
 ```
 
-`pstack`, `giggle`, `docs`, `order-env` and `comment-order` need the network (GitHub clones, and fetching each http link).
+`pstack`, `giggle`, `docs`, `order-env`, `comment-order` and `update-fail` need the network (GitHub clones, fetching each http link, and the pinned scanner).
 
 ## Doctor
 
@@ -45,6 +45,7 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
   - Each bootstrap transcript (`links-run1.txt`, `links-run2.txt`, `pstack-run1.txt`, `pstack-run2.txt`, `giggle-run1.txt`, `giggle-run2.txt`, `giggle-order.txt`, `comment-order.txt`).
   - One transcript per `order-env` cell (`order-env-home.txt`, `order-env-xdg.txt`, `order-env-git-config-global.txt`, `order-env-git-config-system.txt`, `order-env-git-config-count.txt`). When `fr_FR.UTF-8` is installed, `order-env-locale.txt` is there too.
   - `links-home-tree.txt`: every path bootstrap made, with symlink targets.
+  - `update-fail-past-e1248a2.txt`, `update-fail-past-e9c492b.txt`, `update-fail-pstack.txt`, and `update-fail-giggle.txt`: a failed copy update, including the two commits that exited 0.
   - `pstack-skills.txt` and `docs-links.txt`: every link with its HTTP code.
   - `giggle-order-seed.txt`: the clone that creates giggle-stack before pstack.
 - **Exit code:** the number of FAIL lines, so `0` means every checked claim held.
@@ -61,4 +62,4 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
 
 ## Helpers
 
-- `verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
+- `verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|update-fail|all]`: the only helper. It's executable, and you run it from the repo root as shown above.
