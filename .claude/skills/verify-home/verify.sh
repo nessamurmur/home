@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|all]
+# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|commands|all]
 # Evidence goes to $VERIFY_HOME_OUT, default ~/.local/state/verify-home/<timestamp>. Exit code = number of FAILs.
 set -uo pipefail
 
@@ -298,6 +298,169 @@ docs() {
   else pass "docs: Last updated '$stamp' is $age months old"; fi
 }
 
+# $HOME in an assignment is ~. $share and $giggle expand from assignments in the same file.
+load_setup_vars() {
+  share_val=""
+  giggle_val=""
+  local file=$1 line name val
+  while IFS= read -r line || [[ -n $line ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ $line == \#* ]] && continue
+    if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=\"(.*)\"[[:space:]]*$ ]]; then
+      name=${BASH_REMATCH[1]}
+      val=${BASH_REMATCH[2]}
+      val=${val//\$HOME/\~}
+      [[ -n $share_val ]] && val=${val//\$share/$share_val}
+      [[ -n $giggle_val ]] && val=${val//\$giggle/$giggle_val}
+      case $name in
+        share) share_val=$val ;;
+        giggle) giggle_val=$val ;;
+      esac
+    fi
+  done <"$file"
+}
+
+expand_setup_token() {
+  local t=$1
+  t=${t//\"/}
+  t=${t//\$HOME/\~}
+  [[ -n $share_val ]] && t=${t//\$share/$share_val}
+  [[ -n $giggle_val ]] && t=${t//\$giggle/$giggle_val}
+  printf '%s\n' "$t"
+}
+
+# One canonical line per sparse clone and per sparse-checkout set.
+parse_setup() {
+  local file=$1 line
+  load_setup_vars "$file"
+  while IFS= read -r line || [[ -n $line ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -z $line || $line == \#* ]] && continue
+    if [[ $line == git\ clone\ * && $line == *--sparse* ]]; then
+      parse_setup_clone "$line"
+    elif [[ $line == git\ -C\ * && $line == *sparse-checkout\ set\ * ]]; then
+      parse_setup_sparse "$line"
+    fi
+  done <"$file"
+}
+
+parse_setup_clone() {
+  local line=$1 i=2 url="" dest="" t
+  local -a tokens=()
+  line=${line//\"/}
+  read -r -a tokens <<<"$line"
+  while [[ $i -lt ${#tokens[@]} ]]; do
+    t=${tokens[$i]}
+    case $t in
+      --depth|--filter)
+        i=$((i + 2))
+        ;;
+      --*)
+        i=$((i + 1))
+        ;;
+      *)
+        if [[ -z $url ]]; then
+          url=$t
+        elif [[ -z $dest ]]; then
+          dest=$t
+        fi
+        i=$((i + 1))
+        ;;
+    esac
+  done
+  [[ -n $url ]] || return 0
+  if [[ -z $dest ]]; then
+    dest=${url##*/}
+    dest=${dest%.git}
+  else
+    dest=$(expand_setup_token "$dest")
+  fi
+  printf 'clone %s %s\n' "$url" "$dest"
+}
+
+parse_setup_sparse() {
+  local line=$1 dir paths="" i t seen=0
+  local -a tokens=()
+  line=${line//\"/}
+  read -r -a tokens <<<"$line"
+  dir=$(expand_setup_token "${tokens[2]}")
+  for ((i = 3; i < ${#tokens[@]}; i++)); do
+    t=${tokens[$i]}
+    if [[ $seen -eq 1 ]]; then
+      paths="$paths $t"
+    elif [[ $t == set ]]; then
+      seen=1
+    fi
+  done
+  paths=${paths# }
+  printf 'sparse %s %s\n' "$dir" "$paths"
+}
+
+setup_diffs() { # setup_diffs <bootstrap> <doc>
+  local boot=$1 doc=$2 tmp
+  tmp=$(mktemp -d)
+  parse_setup "$boot" | sort >"$tmp/boot"
+  parse_setup "$doc" | sort >"$tmp/doc"
+  comm -23 "$tmp/boot" "$tmp/doc" | sed 's/^/missing /'
+  comm -13 "$tmp/boot" "$tmp/doc" | sed 's/^/extra /'
+  rm -rf "$tmp"
+}
+
+setup_messages() { # setup_messages <rel> <diffs>
+  local rel=$1 diffs=$2 line
+  [[ -n $diffs ]] || return 0
+  while IFS= read -r line; do
+    [[ -z $line ]] && continue
+    printf '%s %s. Copy the URL, destination, and sparse-checkout path from bootstrap.sh.\n' "$rel" "$line"
+  done <<<"$diffs"
+}
+
+# Claim: a doc that shows bootstrap's sparse clone uses the same URL, destination, and sparse path.
+commands() {
+  echo "== commands" | tee -a "$out/summary.txt"
+  local rel f diffs msgs line saw=0 parent hist parsed boot
+  while IFS= read -r rel; do
+    [[ $rel == leakcheck/fixtures/* ]] && continue
+    f="$repo/$rel"
+    # grep -q would close the pipe early, and pipefail would treat that as a miss.
+    parsed=$(parse_setup "$f")
+    [[ -n $parsed ]] || continue
+    saw=1
+    # A path, not a launch. The fixture scan flags a launch of bootstrap.sh that is not isolated.
+    boot="${repo}/bootstrap.sh"
+    diffs=$(setup_diffs "$boot" "$f")
+    msgs=$(setup_messages "$rel" "$diffs")
+    if [[ -z $msgs ]]; then
+      pass "commands: $rel matches bootstrap.sh"
+    else
+      while IFS= read -r line; do
+        [[ -z $line ]] && continue
+        fail "commands: $line"
+      done <<<"$msgs"
+    fi
+  done < <(git -C "$repo" ls-files '*.md')
+  [[ $saw -eq 1 ]] || fail "commands: no doc shows the sparse clone commands from bootstrap.sh"
+
+  parent=$(git -C "$repo" rev-parse 'e9c492b^')
+  hist="$scratch/commands-hist"
+  mkdir -p "$hist"
+  git -C "$repo" show "$parent:bootstrap.sh" >"$hist/bootstrap.sh"
+  git -C "$repo" show "$parent:global/pstack.md" >"$hist/pstack.md"
+  diffs=$(setup_diffs "$hist/bootstrap.sh" "$hist/pstack.md")
+  msgs=$(setup_messages "global/pstack.md" "$diffs")
+  printf '%s\n' "$msgs" >"$out/commands-e9c492b-parent.txt"
+  if [[ -z $msgs ]]; then
+    fail "commands: parent of e9c492b matched bootstrap.sh"
+  elif grep -q 'cursor/plugins' <<<"$msgs"; then
+    fail "commands: parent of e9c492b mismatched the pstack commands"
+  elif grep -q 'giggle-stack' <<<"$msgs" && grep -q 'Copy the URL, destination, and sparse-checkout path from bootstrap.sh.' <<<"$msgs"; then
+    pass "commands: parent of e9c492b is caught on giggle-stack, and the pstack commands still match"
+  else
+    fail "commands: parent of e9c492b was not caught on giggle-stack"
+  fi
+}
+
 case "${1:-all}" in
   doctor) doctor ;;
   links) doctor; links ;;
@@ -306,8 +469,9 @@ case "${1:-all}" in
   docs) doctor; docs ;;
   order-env) doctor; order-env ;;
   comment-order) doctor; comment-order ;;
-  all) doctor; links; pstack; giggle; docs; order-env; comment-order ;;
-  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|comment-order|all]" >&2; exit 2 ;;
+  commands) doctor; commands ;;
+  all) doctor; links; pstack; giggle; docs; order-env; comment-order; commands ;;
+  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|comment-order|commands|all]" >&2; exit 2 ;;
 esac
 
 fails=$(grep -c '^FAIL' "$out/summary.txt")
