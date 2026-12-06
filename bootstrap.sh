@@ -19,6 +19,21 @@ link() { # link <source in repo> <target>
   ln -s "$src" "$dst"; echo "linked  $dst -> $src"
 }
 
+update_copy() { # update_copy <dir> <url> <sparse path>
+  local dir=$1 url=$2 sparse=$3
+  if [[ -d "$dir/.git" ]]; then
+    if ! git -C "$dir" pull --quiet --ff-only; then
+      echo "bootstrap: update failed: $dir" >&2
+      exit 1
+    fi
+    echo "updated $dir"
+    return
+  fi
+  git clone --quiet --depth 1 --filter=blob:none --sparse "$url" "$dir"
+  git -C "$dir" sparse-checkout set "$sparse"
+  echo "cloned  $dir"
+}
+
 link global/AGENTS.md "$HOME/.claude/CLAUDE.md"
 link global/AGENTS.md "$HOME/.codex/AGENTS.md"
 link global/AGENTS.md "$HOME/.config/opencode/AGENTS.md"
@@ -42,21 +57,8 @@ if (( plugins )); then
   "$repo/leakcheck/install-gitleaks.sh"
   # Shared read-only pstack copy that any harness can read skills from (see global/pstack.md).
   share="$HOME/.local/share/cursor-plugins"
-  if [[ -d "$share/.git" ]]; then
-    git -C "$share" pull --quiet --ff-only && echo "updated $share"
-  else
-    git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "$share"
-    git -C "$share" sparse-checkout set pstack
-    echo "cloned  $share"
-  fi
-  giggle="$share/giggle-stack"
-  if [[ -d "$giggle/.git" ]]; then
-    git -C "$giggle" pull --quiet --ff-only && echo "updated $giggle"
-  else
-    git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$giggle"
-    git -C "$giggle" sparse-checkout set giggle-stack
-    echo "cloned  $giggle"
-  fi
+  update_copy "$share" https://github.com/cursor/plugins pstack
+  update_copy "$share/giggle-stack" https://github.com/nessamurmur/giggle-stack giggle-stack
 fi
 
 "$repo/leakcheck/doctor.sh" || true

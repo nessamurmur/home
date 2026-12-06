@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|all]
+# Layer-1 (deterministic) fact checks for the home repo. Usage: verify.sh [doctor|links|pstack|giggle|docs|order-env|comment-order|update-fail|all]
 # Evidence goes to $VERIFY_HOME_OUT, default ~/.local/state/verify-home/<timestamp>. Exit code = number of FAILs.
 set -uo pipefail
 
@@ -269,6 +269,124 @@ comment-order() {
   fi
 }
 
+# A failed update of an existing copy must fail bootstrap.
+# da81b6b and 7e60d16 exit 0: `git pull && echo` hides the pull under `set -e`.
+update-fail() {
+  echo "== update-fail" | tee -a "$out/summary.txt"
+  local scanner_src=""
+
+  git_identity() {
+    git -C "$1" config user.email "test@example.com"
+    git -C "$1" config user.name "test"
+  }
+
+  broken_repo() { # broken_repo <path>
+    git init -q -b main "$1"
+    git_identity "$1"
+    echo x >"$1/f"
+    git -C "$1" add f
+    git -C "$1" commit -qm init
+    git -C "$1" remote add origin "$1.missing.git"
+  }
+
+  good_repo() { # good_repo <path>
+    local bare="$1.origin.git"
+    git init -q --bare "$bare"
+    git init -q -b main "$1"
+    git_identity "$1"
+    echo x >"$1/f"
+    git -C "$1" add f
+    git -C "$1" commit -qm init
+    git -C "$1" remote add origin "$bare"
+    git -C "$1" push -q -u origin HEAD:refs/heads/main
+  }
+
+  run_past() { # run_past <commit> <slug> <giggle 0|1> <what failed>
+    local commit=$1 slug=$2 with_giggle=$3 what=$4
+    local tree="$scratch/past-$slug" home="$scratch/home-past-$slug"
+    local share log code=0
+    share="$home/.local/share/cursor-plugins"
+    mkdir -p "$tree" "$(dirname "$share")"
+    if ! git -C "$repo" archive "$commit" bootstrap.sh global/AGENTS.md | tar -x -C "$tree"; then
+      fail "update-fail: could not extract $slug"
+      return
+    fi
+    chmod +x "$tree/bootstrap.sh"
+    broken_repo "$share"
+    if [[ "$with_giggle" -eq 1 ]]; then
+      broken_repo "$share/giggle-stack"
+    fi
+    log="$out/update-fail-past-$slug.txt"
+    GIT_TERMINAL_PROMPT=0 isolated "$home" "$tree/bootstrap.sh" >"$log" 2>&1 || code=$?
+    if grep -q '^cloned  ' "$log"; then
+      fail "update-fail: $slug cloned instead of updating (see update-fail-past-$slug.txt)"
+      return
+    fi
+    if ! grep -q '^fatal: ' "$log"; then
+      fail "update-fail: $slug did not attempt the pull (see update-fail-past-$slug.txt)"
+      return
+    fi
+    if [[ "$code" -eq 0 ]]; then
+      pass "update-fail: $slug exits 0 when $what"
+    else
+      fail "update-fail: $slug exited $code; that commit exits 0 when $what (see update-fail-past-$slug.txt)"
+    fi
+  }
+
+  run_current() { # run_current <pstack|giggle> <what failed>
+    local mode=$1 what=$2
+    local home="$scratch/home-current-$mode" share giggle log code=0
+    share="$home/.local/share/cursor-plugins"
+    giggle="$share/giggle-stack"
+    mkdir -p "$(dirname "$share")"
+    if [[ -n "$scanner_src" ]]; then
+      mkdir -p "$home/.local/share/leakcheck"
+      cp -a "$scanner_src/." "$home/.local/share/leakcheck/"
+    fi
+    if [[ "$mode" == pstack ]]; then
+      broken_repo "$share"
+    else
+      good_repo "$share"
+      broken_repo "$giggle"
+    fi
+    log="$out/update-fail-$mode.txt"
+    GIT_TERMINAL_PROMPT=0 isolated "$home" "$repo/bootstrap.sh" >"$log" 2>&1 || code=$?
+    if ! grep -Eq '^(ok      gitleaks|installed gitleaks)$' "$log"; then
+      fail "update-fail: $mode did not finish scanner install (see update-fail-$mode.txt)"
+      return
+    fi
+    if [[ "$mode" == giggle ]] && ! grep -q "^updated $share$" "$log"; then
+      fail "update-fail: pstack copy did not update before the giggle-stack failure (see update-fail-$mode.txt)"
+    fi
+    if grep -q '^cloned  ' "$log"; then
+      fail "update-fail: $mode cloned instead of updating (see update-fail-$mode.txt)"
+    fi
+    if [[ "$mode" == pstack ]] && grep -q "^updated $share$" "$log"; then
+      fail "update-fail: bootstrap reported a pstack update that did not happen (see update-fail-$mode.txt)"
+    fi
+    if [[ "$mode" == giggle ]] && grep -q "^updated $giggle$" "$log"; then
+      fail "update-fail: bootstrap reported a giggle-stack update that did not happen (see update-fail-$mode.txt)"
+    fi
+    if [[ "$code" -ne 0 ]]; then
+      pass "update-fail: bootstrap exits non-zero when $what"
+    else
+      fail "update-fail: bootstrap exited 0 when $what (see update-fail-$mode.txt)"
+    fi
+    if [[ "$mode" == pstack && -d "$home/.local/share/leakcheck" ]]; then
+      scanner_src="$scratch/scanner"
+      mkdir -p "$scanner_src"
+      cp -a "$home/.local/share/leakcheck/." "$scanner_src/"
+    fi
+  }
+
+  run_past da81b6b7ba79046774bf5ef0d173788373b0c751 da81b6b 0 \
+    "the pstack copy cannot be updated"
+  run_past 7e60d16c385a5d30e82a0960766f43ac1150fcf0 7e60d16 1 \
+    "the pstack and giggle-stack copies cannot be updated"
+  run_current pstack "the pstack copy cannot be updated"
+  run_current giggle "the giggle-stack copy cannot be updated"
+}
+
 # Claims in the docs themselves: every markdown link resolves, and "What I'm working on" is current.
 docs() {
   echo "== docs (network: fetches every http link)" | tee -a "$out/summary.txt"
@@ -306,8 +424,9 @@ case "${1:-all}" in
   docs) doctor; docs ;;
   order-env) doctor; order-env ;;
   comment-order) doctor; comment-order ;;
-  all) doctor; links; pstack; giggle; docs; order-env; comment-order ;;
-  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|comment-order|all]" >&2; exit 2 ;;
+  update-fail) doctor; update-fail ;;
+  all) doctor; links; pstack; giggle; docs; order-env; comment-order; update-fail ;;
+  *) echo "usage: $0 [doctor|links|pstack|giggle|docs|order-env|comment-order|update-fail|all]" >&2; exit 2 ;;
 esac
 
 fails=$(grep -c '^FAIL' "$out/summary.txt")

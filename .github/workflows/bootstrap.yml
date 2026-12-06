@@ -1,0 +1,17 @@
+name: bootstrap
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  update-fail:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: .claude/skills/verify-home/verify.sh update-fail
