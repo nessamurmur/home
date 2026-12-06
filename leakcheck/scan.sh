@@ -255,7 +255,14 @@ build_config() {
 added_doc_lines() {
   local repo=$1
   shift
-  local c parent path_filter
+  local c parent path_filter home repo_abs skip_fixtures=0
+  # Fixture files in this checkout are the cases the scanner should catch.
+  # Another repository's leakcheck/fixtures directory is still reviewed.
+  home=$(cd "$root/.." && pwd)
+  repo_abs=$(cd "$repo" && pwd)
+  if [[ $repo_abs == "$home" || $repo_abs == "$home"/* ]]; then
+    skip_fixtures=1
+  fi
   path_filter='
     /^\+\+\+ / {
       path = substr($0, 5)
@@ -272,8 +279,10 @@ added_doc_lines() {
     }
     /^\+/ && !/^\+\+\+/ {
       text = substr($0, 2)
-      if (path ~ /\.md$/ || path ~ /(^|\/)docs\// || path ~ /(^|\/)AGENTS\.md$/) {
-        printf "%s:%d:%s\n", path, line, text
+      if (!(skip == 1 && path ~ /(^|\/)leakcheck\/fixtures\//)) {
+        if (path ~ /\.md$/ || path ~ /(^|\/)docs\// || path ~ /(^|\/)AGENTS\.md$/) {
+          printf "%s:%d:%s\n", path, line, text
+        }
       }
       line++
     }
@@ -284,7 +293,7 @@ added_doc_lines() {
     if [[ -z "$parent" ]]; then
       parent=$(git -C "$repo" hash-object -t tree --stdin </dev/null)
     fi
-    git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk "$path_filter"
+    git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk -v skip="$skip_fixtures" "$path_filter"
   done
 }
 
