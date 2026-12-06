@@ -1,0 +1,12 @@
+{
+  "branch": "garden/tidy-docs",
+  "title": "Check pull request metadata in CI",
+  "body": "## Summary\n\nAdds a metadata check. A git hook, a spike test and the court docket are ordinary words.\nPaths such as /workspaces/demo and ${{ github.workspace }} are fine, and so is a type-safe API.\n\nPublic-safety scan: 0 grep hits, 0 fixed, 0 kept\nBlockers left: none\n",
+  "commits": [
+    [
+      "a1b2c3d",
+      "Add a metadata check\n\nThe hook runs before push."
+    ]
+  ],
+  "expect": []
+}

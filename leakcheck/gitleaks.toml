@@ -73,4 +73,6 @@ paths = [
   '''(?:^|/)leakcheck/gitleaks\.toml$''',
   # reason: the local git directory is metadata, not content that a push sends
   '''(?:^|/)\.git(?:/|$)''',
+  # reason: the pull request check lists these patterns as its deny list and tests them on synthetic text
+  '''(?:^|/)\.github/pr-lint/(?:config\.json|test_pr_lint\.py|fixtures/)''',
 ]
