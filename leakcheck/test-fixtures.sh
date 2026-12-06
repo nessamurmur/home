@@ -216,6 +216,14 @@ if [[ -s $work/main-msg.txt ]]; then
 fi
 git -C "$repo" worktree remove --force "$wt" >/dev/null
 
+# A push of this checkout allowlists leakcheck/fixtures. The doc stage must too.
+if git -C "$repo" rev-parse --verify --quiet origin/main >/dev/null; then
+  if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "origin/main..HEAD" >"$work/push-range.txt" 2>"$work/push-range.err"; then
+    bad "home push range is not clean"
+    cat "$work/push-range.txt" >&2
+  fi
+fi
+
 git_id() {
   git -C "$1" config user.email "test@example.com"
   git -C "$1" config user.name "test"
