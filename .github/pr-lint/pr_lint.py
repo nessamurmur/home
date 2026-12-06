@@ -247,11 +247,10 @@ def resolve_context(args):
 def report(findings, fmt):
     errors = [f for f in findings if f.level == "error"]
     for f in findings:
+        print(f"{f.level.upper()} [{f.rule}] {f.message}")
         if fmt == "github":
             msg = f.message.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
             print(f"::{f.level} title=pr-lint {f.rule}::{msg}")
-        else:
-            print(f"{f.level.upper()} [{f.rule}] {f.message}")
     warnings = len(findings) - len(errors)
     print(f"pr-lint: {len(errors)} error(s), {warnings} warning(s). {'FAIL' if errors else 'PASS'}")
     return 1 if errors else 0
