@@ -36,11 +36,13 @@ The hook prints one line per hit: `file:line:rule`.
 | `private-ipv4` | An RFC 1918 address, or an address in the 100.64/10 block. |
 | `tracker-id` | An uppercase project key, a hyphen, and digits, next to the word ticket, issue, fixes, closes, resolves, or linear. |
 | `session-marker` | A claude.ai link, or a cursor.com agents link. |
+| `private-checkout` | A tilde, then a directory name, then a directory named projects. The public checkout is `~/code/home`. |
+| `decision-ledger` | An internal ledger reference: the two words for a decision record, or one capital letter, a hyphen, and digits. Remove the reference. |
 | `denylist` | A whole word from your denylist, any case. A word is letters and digits, so an underscore ends it. Repeated spaces, tabs, or a line break inside a paragraph still match. |
 | `denylist-context` | A denylist term marked `context`. It matches inside backticks, or as a capitalized word after by, named, called, from, or via. |
 | A gitleaks rule id | A credential pattern from gitleaks defaults, such as `github-pat`. |
 
-The scan matches patterns and words. It does not judge meaning, so a phrase that is also ordinary writing can pass. Review added doc lines yourself.
+The scan matches patterns and words. It does not judge meaning, so a phrase that is also ordinary writing can pass. Added documentation is also checked for a private checkout path and an internal ledger reference. Other judgment stays with the reader.
 
 ## Add a denylist entry
 

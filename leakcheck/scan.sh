@@ -605,6 +605,26 @@ scan_tag_object() {
   git -C "$source" cat-file tag "$sha" | awk 'p { print } /^$/ { p = 1 }' | strip_identity_trailers | scan_text_blob "$source" tag "$name"
 }
 
+# Hits stay file:line:rule. The fix for a public-context rule goes to stderr.
+explain_hits() {
+  local file=$1 line rule checkout=0 ledger=0
+  [[ -s $file ]] || return 0
+  sort -u "$file"
+  while IFS= read -r line; do
+    rule=${line##*:}
+    case $rule in
+      private-checkout) checkout=1 ;;
+      decision-ledger) ledger=1 ;;
+    esac
+  done < <(sort -u "$file")
+  if [[ $checkout -eq 1 ]]; then
+    echo "leak check: private-checkout: use ~/code/home for the public checkout." >&2
+  fi
+  if [[ $ledger -eq 1 ]]; then
+    echo "leak check: decision-ledger: remove the ledger reference." >&2
+  fi
+}
+
 main() {
   local source="" mode="" range="" newbranch="" remote="" tag_sha="" tag_name=""
   while [[ $# -gt 0 ]]; do
@@ -706,13 +726,13 @@ main() {
       scan_tag_object "$source" "$tag_sha" "${tag_name:-tag}" >>"$hits"
     fi
     if [[ $doc_status -ne 0 ]]; then
-      sort -u "$hits"
+      explain_hits "$hits"
       return 1
     fi
   fi
 
   if [[ -s "$hits" ]]; then
-    sort -u "$hits"
+    explain_hits "$hits"
     return 1
   fi
 }
