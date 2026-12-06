@@ -671,8 +671,8 @@ main() {
     scan_paragraphs_tree "$source" >>"$hits"
     scan_binary_tree "$source" >>"$hits"
   else
-    local commits logopts
-    local -a rev_args=()
+    local commits logopts c
+    local -a rev_args=() commit_list=()
     local doc_status=0
     # --diff-merges=first-parent includes lines that exist only in a merge
     # resolution. --no-renames shows a moved file as added lines.
@@ -694,13 +694,18 @@ main() {
     fi
     if [[ -n "$commits" ]]; then
       run_gitleaks "$source" "$logopts" "" >>"$hits"
-      # shellcheck disable=SC2086
-      scan_commit_extras "$source" $commits >>"$hits"
-      # shellcheck disable=SC2086
-      set +e
-      added_doc_lines "$source" $commits | review_added_doc_lines >>"$hits"
-      doc_status=$?
-      set -e
+      while IFS= read -r c; do
+        if [[ -n $c ]]; then
+          commit_list+=("$c")
+        fi
+      done <<<"$commits"
+      if [[ ${#commit_list[@]} -gt 0 ]]; then
+        scan_commit_extras "$source" "${commit_list[@]}" >>"$hits"
+        set +e
+        added_doc_lines "$source" "${commit_list[@]}" | review_added_doc_lines >>"$hits"
+        doc_status=$?
+        set -e
+      fi
     fi
     if [[ -n "$tag_sha" ]]; then
       scan_tag_object "$source" "$tag_sha" "${tag_name:-tag}" >>"$hits"

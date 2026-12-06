@@ -15,6 +15,16 @@ if grep -R -n --exclude=test-fixtures.sh --exclude-dir=fixtures -e '--no-verify'
   bad "a script mentions --no-verify"
 fi
 
+# 366c672 split $commits and disabled SC2086 twice. An array is the fix.
+old_scan=$(mktemp)
+git -C "$repo" show '366c672906b32cd3503e0823c8e5c47ab4e437e1:leakcheck/scan.sh' >"$old_scan"
+old_disables=$(grep -c 'shellcheck disable=SC2086' "$old_scan" || true)
+[[ "$old_disables" -eq 2 ]] || bad "the shellcheck ban would not catch 366c672 (got $old_disables)"
+if grep -n 'shellcheck disable' "$root/scan.sh"; then
+  bad "scan.sh disables shellcheck; pass the words as an array"
+fi
+rm -f "$old_scan"
+
 empty=$(mktemp)
 trap 'rm -f "$empty"' EXIT
 if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --no-git >"$empty.hits"; then
