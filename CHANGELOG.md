@@ -9,3 +9,4 @@
 - A push scan also reads commit messages, annotated tag messages, added path names, and strings inside binary files.
 - `leakcheck/scan.sh` passes the commit list as an array. A `shellcheck disable` in that file fails the fixture check. The error says to pass the words as an array.
 - CI runs `leakcheck/test-fixtures.sh` on every push and pull request.
+- `verify.sh commands` checks that a doc which shows the sparse clone uses the same URL, destination, and sparse-checkout path as `bootstrap.sh`. The error says to copy those three from `bootstrap.sh`.
