@@ -180,24 +180,35 @@ if ! cmp -s "$work/context-scan.txt" "$work/context-stage.txt"; then
   diff -u "$work/context-scan.txt" "$work/context-stage.txt" >&2 || true
 fi
 
-path_sha=da81b6b7ba79046774bf5ef0d173788373b0c751
-path_parent=$(git -C "$repo" rev-parse "${path_sha}^")
-if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "${path_parent}..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
-  bad "private-checkout: da81b6b was clean"
+# The private-checkout and decision-ledger rules, run on a throwaway repository.
+# Its lines come from fixtures/context.md, so no real path or reference is needed.
+syn="$work/synthetic"
+syn_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$syn" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+mkdir -p "$syn"
+syn_git init -q -b main
+syn_git commit -q --allow-empty -m base
+mkdir -p "$syn/global"
+sed -n 1p "$root/fixtures/context.md" >"$syn/README.md"
+sed -n 3p "$root/fixtures/context.md" >"$syn/global/AGENTS.md"
+syn_git add README.md global/AGENTS.md
+syn_git commit -q -m "Add setup notes"
+path_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${path_sha}^..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
+  bad "private-checkout: the synthetic commit was clean"
 fi
-grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: README in da81b6b was missed"
-grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: AGENTS in da81b6b was missed"
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: README in the synthetic commit was missed"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: AGENTS in the synthetic commit was missed"
 grep -q 'use ~/code/home' "$work/path-err.txt" || bad "private-checkout: error did not name ~/code/home"
-if added_doc_lines "$repo" "$path_sha" | review_added_doc_lines >"$work/path-docs.txt"; then
-  bad "review_added_doc_lines returned 0 on da81b6b"
+if added_doc_lines "$syn" "$path_sha" | review_added_doc_lines >"$work/path-docs.txt"; then
+  bad "review_added_doc_lines returned 0 on the synthetic commit"
 fi
-grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the README line in da81b6b"
-grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the AGENTS line in da81b6b"
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the synthetic README line"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the synthetic AGENTS line"
 
-led_sha=64bbe66710a5660390a8b4e25d1062b181d7562b
-led_parent=$(git -C "$repo" rev-parse "${led_sha}^")
-if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "${led_parent}..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
-  bad "decision-ledger: 64bbe66 was clean"
+syn_git commit -q --allow-empty -m "Refresh the README" -m "$(sed -n 5p "$root/fixtures/context.md")"
+led_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${led_sha}^..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
+  bad "decision-ledger: the synthetic commit was clean"
 fi
 grep -q "^commit:${led_sha}:decision-ledger$" "$work/led-hits.txt" || bad "decision-ledger: commit message was not scanned"
 grep -q 'remove the ledger reference' "$work/led-err.txt" || bad "decision-ledger: error did not name the fix"
