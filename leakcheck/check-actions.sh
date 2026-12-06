@@ -12,8 +12,9 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-run_start = re.compile(r"^([ ]*)run:[ \t]*(.*)$")
+run_start = re.compile(r"^([ ]*)-[ ]+run:[ \t]*(.*)$|^([ ]*)run:[ \t]*(.*)$")
 expr = re.compile(r"\$\{\{[^}]*\}\}")
+block_header = re.compile(r"^(?:[|>][+-]?[0-9]*)?[ \t]*(?:#.*)?$")
 fence_start = re.compile(r"^(`{3,})[ \t]*([A-Za-z0-9_-]*)[ \t]*$")
 
 def indent_of(line):
@@ -27,10 +28,10 @@ def scan_yaml(lines, line_no):
         if not match:
             i += 1
             continue
-        base = len(match.group(1))
-        rest = match.group(2).strip()
+        base = len(match.group(1) if match.group(1) is not None else match.group(3))
+        rest = (match.group(2) if match.group(2) is not None else match.group(4)).strip()
         number = line_no(i)
-        if rest in ("", "|", "|-", "|+", ">", ">-", ">+"):
+        if block_header.fullmatch(rest):
             i += 1
             while i < len(lines):
                 line = lines[i]
@@ -81,14 +82,28 @@ def scan_text(text, markdown):
     return hits
 
 def self_check():
-    bad = scan_text("run: echo ${{ github.sha }}\n", False)
-    good = scan_text(
+    bad_samples = [
+        "run: echo ${{ github.sha }}\n",
+        "- run: echo ${{ github.sha }}\n",
+        "      - run: |\n          echo ${{ github.sha }}\n",
+        "run: | # note\n  echo ${{ github.sha }}\n",
+        "run: |2\n  echo ${{ github.sha }}\n",
+        "run: |-2 # note\n  echo ${{ github.sha }}\n",
+        "run: >-\n  echo ${{ github.sha }}\n",
+    ]
+    good_samples = [
         "env:\n  SHA: ${{ github.sha }}\nrun: |\n  echo \"$SHA\"\n",
-        False,
-    )
-    if len(bad) != 1 or good:
-        print("actions-run: self-check failed", file=sys.stderr)
-        return False
+        "- env:\n    SHA: ${{ github.sha }}\n  run: echo \"$SHA\"\n",
+        "with:\n  range: ${{ steps.range.outputs.range }}\n",
+    ]
+    for sample in bad_samples:
+        if len(scan_text(sample, False)) != 1:
+            print("actions-run: self-check missed a run script", file=sys.stderr)
+            return False
+    for sample in good_samples:
+        if scan_text(sample, False):
+            print("actions-run: self-check flagged a value outside run", file=sys.stderr)
+            return False
     return True
 
 def history_hits(commit, path):
