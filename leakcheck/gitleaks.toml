@@ -66,6 +66,18 @@ description = "Chat or agent session link"
 regex = '''https?://(?:www\.)?claude\.ai/|https?://(?:www\.)?cursor\.com/agents(?:/|\b)'''
 keywords = ["claude.ai", "cursor.com/agents"]
 
+[[rules]]
+id = "private-checkout"
+description = "A tilde path into a projects directory. Use ~/code/home."
+regex = '''~/[A-Za-z0-9][A-Za-z0-9._-]*/projects(?:[^A-Za-z0-9_]|$)'''
+keywords = ["~/"]
+
+[[rules]]
+id = "decision-ledger"
+description = "An internal ledger reference. Remove it."
+regex = '''(?i:\bdecision ledger\b)|\b[A-Z]-[0-9]+\b'''
+keywords = ["ledger", "-"]
+
 [[allowlists]]
 description = "Files that contain the patterns on purpose"
 paths = [
