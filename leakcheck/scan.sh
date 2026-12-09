@@ -122,16 +122,8 @@ ci_re() {
   printf '%s' "$out"
 }
 
-# bootstrap.sh installs the hook for every repository, so the rules that belong
-# to this one recognize it by a root commit of the checkout that holds this
-# script, not by path. A separate clone shares that commit wherever it sits, a
-# symlinked path reaches it, and a repository nested inside the checkout has its
-# own root. One shared root is enough, so a repository with several roots counts.
-# A shallow clone's oldest commit is not a real root, so a shallow clone reads as
-# another repository and CI catches its text instead.
 # Git runs a hook with its own repository variables set, and a push from a
-# linked worktree sets an absolute GIT_DIR. Those win over -C, so without this
-# both reads below would land on the repository being pushed. Clearing every
+# linked worktree sets an absolute GIT_DIR. Those win over -C, so clearing every
 # variable Git names leaves the directory as the only thing that decides.
 dir_git() {
   local dir=$1 v
@@ -144,6 +136,13 @@ dir_git() {
   )
 }
 
+# bootstrap.sh installs the hook for every repository, so the rules that belong
+# to this one recognize it by a root commit of the checkout that holds this
+# script, not by path. A separate clone shares that commit wherever it sits, a
+# symlinked path reaches it, and a repository nested inside the checkout has its
+# own root. One shared root is enough, so a repository with several roots counts.
+# A shallow clone's oldest commit is not a real root, so a shallow clone reads as
+# another repository and CI catches its text instead.
 is_this_repository() {
   local dir=$1 r
   while IFS= read -r r; do
