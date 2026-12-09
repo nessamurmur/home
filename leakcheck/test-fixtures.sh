@@ -90,6 +90,11 @@ need edges.md private-box-path
 need edges.md tracker-id
 need edges.md email-address
 
+if grep -q '^context\.md:' "$hits"; then
+  bad "context.md is left to the doc stage"
+  grep '^context\.md:' "$hits" >&2
+fi
+
 if grep -q '^negatives\.md:' "$hits"; then
   bad "negatives.md produced a hit"
   grep '^negatives\.md:' "$hits" >&2
@@ -153,6 +158,123 @@ lines=$(added_doc_lines "$docrepo" "$sha")
 printf '%s\n' "$lines" | grep -q '^README\.md:2:two$' || bad "added doc line was not path:line:text"
 printf 'README.md:1:hello\n' | review_added_doc_lines || bad "doc stage did not pass"
 rm -rf "$docrepo"
+
+# public-context: the doc stage used to drop its input and return 0.
+# The same two rules apply to commit messages.
+printf 'README.md:1:Use ~/%s/%s\n' code home | review_added_doc_lines || bad "public checkout path was blocked"
+printf 'README.md:1:Look in ~/%s for clones\n' projects | review_added_doc_lines || bad "tilde projects was blocked"
+printf 'README.md:1:%s-17 stays\n' QR | review_added_doc_lines || bad "two-letter id was blocked"
+printf 'README.md:1:%s-256 stays\n' SHA | review_added_doc_lines || bad "hash name was blocked"
+# doc_records <file> <name>: one name:line:text record per non-empty line.
+doc_records() {
+  local n=0 text
+  while IFS= read -r text || [[ -n $text ]]; do
+    n=$((n + 1))
+    [[ -z $text ]] && continue
+    printf '%s:%s:%s\n' "$2" "$n" "$text"
+  done <"$1"
+}
+doc_records "$root/fixtures/context.md" context.md | review_added_doc_lines >"$work/stage.txt" || true
+paths=$(grep -c '^context\.md:[0-9][0-9]*:private-checkout$' "$work/stage.txt" || true)
+[[ "$paths" -eq 3 ]] || bad "expected 3 private checkouts, got $paths"
+paths=$(grep -c '^context\.md:[0-9][0-9]*:decision-ledger$' "$work/stage.txt" || true)
+[[ "$paths" -eq 2 ]] || bad "expected 2 ledger references, got $paths"
+# Every negative line passes the doc stage too.
+if ! doc_records "$root/fixtures/negatives.md" negatives.md | review_added_doc_lines >"$work/negatives-stage.txt"; then
+  bad "doc stage blocked a line in negatives.md"
+  cat "$work/negatives-stage.txt" >&2
+fi
+
+# The private-checkout and decision-ledger rules, run on a throwaway repository.
+# Its lines come from fixtures/context.md, and printf builds the other ids, so
+# no real path or reference is needed. The repository gets its own copy of
+# leakcheck/, so that copy's scanner treats it as this checkout.
+syn="$work/synthetic"
+syn_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$syn" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+mkdir -p "$syn"
+syn_git init -q -b main
+syn_git commit -q --allow-empty -m base
+base_sha=$(syn_git rev-parse HEAD)
+cp -R "$root" "$syn/leakcheck"
+own="$syn/leakcheck/scan.sh"
+mkdir -p "$syn/global"
+sed -n 1p "$root/fixtures/context.md" >"$syn/README.md"
+sed -n 3p "$root/fixtures/context.md" >"$syn/global/AGENTS.md"
+syn_git add README.md global/AGENTS.md
+syn_git commit -q -m "Add setup notes"
+path_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${path_sha}^..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
+  bad "private-checkout: the synthetic commit was clean"
+fi
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: README in the synthetic commit was missed"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: AGENTS in the synthetic commit was missed"
+grep -q 'use ~/code/home' "$work/path-err.txt" || bad "private-checkout: error did not name ~/code/home"
+if added_doc_lines "$syn" "$path_sha" | review_added_doc_lines >"$work/path-docs.txt"; then
+  bad "review_added_doc_lines returned 0 on the synthetic commit"
+fi
+grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the synthetic README line"
+grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" || bad "doc stage missed the synthetic AGENTS line"
+
+syn_git commit -q --allow-empty -m "Refresh the README" -m "$(sed -n 5p "$root/fixtures/context.md")"
+led_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${led_sha}^..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
+  bad "decision-ledger: the synthetic commit was clean"
+fi
+grep -q "^commit:${led_sha}:decision-ledger$" "$work/led-hits.txt" || bad "decision-ledger: commit message was not scanned"
+grep -q 'remove the ledger reference' "$work/led-err.txt" || bad "decision-ledger: error did not name the fix"
+
+# An id in a doc line and in a commit message blocks in this checkout.
+sed -n 7p "$root/fixtures/context.md" >"$syn/notes.md"
+syn_git add notes.md
+syn_git commit -q -m "$(printf 'Add %s-%s model' B 52)"
+id_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${id_sha}^..${id_sha}" >"$work/id-hits.txt" 2>/dev/null; then
+  bad "decision-ledger: an id in this checkout was clean"
+fi
+grep -q '^notes.md:1:decision-ledger$' "$work/id-hits.txt" || bad "decision-ledger: the id in notes.md was missed"
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/id-hits.txt" || bad "decision-ledger: the id in the commit message was missed"
+
+# Code in this checkout passes. The two rules read doc lines and commit messages.
+printf 'MODEL = "%s-%s"\n' F 16 >"$syn/app.py"
+printf '{"supplement": "%s-%s"}\n' B 12 >"$syn/data.json"
+printf 'Part %s-%s\n' B 52 >"$syn/notes.txt"
+printf 'cd ~/%s/%s/app\n' work projects >"$syn/run.sh"
+syn_git add app.py data.json notes.txt run.sh
+syn_git commit -q -m "Add the model"
+code_sha=$(syn_git rev-parse HEAD)
+if ! LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${code_sha}^..${code_sha}" >"$work/code-hits.txt" 2>&1; then
+  bad "public-context: code in this checkout was blocked"
+  cat "$work/code-hits.txt" >&2
+fi
+
+# bootstrap.sh installs the hook for every repository. Scanned by this
+# checkout's scanner, every commit above comes from another repository and passes.
+if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${base_sha}..${code_sha}" >"$work/other-hits.txt" 2>&1; then
+  bad "public-context: another repository was blocked"
+  cat "$work/other-hits.txt" >&2
+fi
+
+# Scan main's tree with this checkout's allowlists, the ones a push from here gets.
+wt=$(mktemp -d)
+git -C "$repo" worktree add --detach "$wt" origin/main >/dev/null
+if ! LEAKCHECK_DENYLIST="$empty" run_gitleaks "$wt" "" 1 "$repo" >"$work/main-hits.txt" 2>"$work/main-err.txt" || [[ -s $work/main-hits.txt ]]; then
+  bad "origin/main tree is not quiet"
+  cat "$work/main-hits.txt" "$work/main-err.txt" >&2
+fi
+git -C "$repo" log -1 --format=%B origin/main | strip_identity_trailers | scan_text_blob "$repo" commit main >"$work/main-msg.txt" || true
+if [[ -s $work/main-msg.txt ]]; then
+  bad "origin/main commit message is not quiet"
+  cat "$work/main-msg.txt" >&2
+fi
+git -C "$repo" worktree remove --force "$wt" >/dev/null
+
+# A push of this checkout allowlists leakcheck/fixtures. The doc stage must too.
+if git -C "$repo" rev-parse --verify --quiet origin/main >/dev/null; then
+  if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$repo" --range "origin/main..HEAD" >"$work/push-range.txt" 2>"$work/push-range.err"; then
+    bad "home push range is not clean"
+    cat "$work/push-range.txt" >&2
+  fi
+fi
 
 git_id() {
   git -C "$1" config user.email "test@example.com"

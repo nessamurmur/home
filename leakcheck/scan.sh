@@ -254,6 +254,8 @@ build_config() {
   } >"$dest"
 }
 
+# Fixture files are the cases the checks should catch. The doc stage runs on
+# this checkout only, so leakcheck/fixtures is always skipped.
 added_doc_lines() {
   local repo=$1
   shift
@@ -274,8 +276,10 @@ added_doc_lines() {
     }
     /^\+/ && !/^\+\+\+/ {
       text = substr($0, 2)
-      if (path ~ /\.md$/ || path ~ /(^|\/)docs\// || path ~ /(^|\/)AGENTS\.md$/) {
-        printf "%s:%d:%s\n", path, line, text
+      if (path !~ /(^|\/)leakcheck\/fixtures\//) {
+        if (path ~ /\.md$/ || path ~ /(^|\/)docs\// || path ~ /(^|\/)AGENTS\.md$/) {
+          printf "%s:%d:%s\n", path, line, text
+        }
       }
       line++
     }
@@ -287,6 +291,16 @@ added_doc_lines() {
       parent=$(git -C "$repo" hash-object -t tree --stdin </dev/null)
     fi
     git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk "$path_filter"
+  done
+}
+
+# One commit:<sha>:text record per paragraph, the unit the scanner reads a message in.
+commit_message_records() {
+  local repo=$1 c
+  shift
+  for c in "$@"; do
+    [[ -z "$c" ]] && continue
+    git -C "$repo" log -1 --format=%B "$c" | join_paragraphs | awk -v c="$c" '{ printf "commit:%s:%s\n", c, $0 }'
   done
 }
 
@@ -607,6 +621,26 @@ scan_tag_object() {
   git -C "$source" cat-file tag "$sha" | awk 'p { print } /^$/ { p = 1 }' | strip_identity_trailers | scan_text_blob "$source" tag "$name"
 }
 
+# Hits stay file:line:rule. The fix for a public-context rule goes to stderr.
+explain_hits() {
+  local file=$1 line rule checkout=0 ledger=0
+  [[ -s $file ]] || return 0
+  sort -u "$file"
+  while IFS= read -r line; do
+    rule=${line##*:}
+    case $rule in
+      private-checkout) checkout=1 ;;
+      decision-ledger) ledger=1 ;;
+    esac
+  done < <(sort -u "$file")
+  if [[ $checkout -eq 1 ]]; then
+    echo "leak check: private-checkout: use ~/code/home for the public checkout." >&2
+  fi
+  if [[ $ledger -eq 1 ]]; then
+    echo "leak check: decision-ledger: remove the ledger reference." >&2
+  fi
+}
+
 main() {
   local source="" mode="" range="" newbranch="" remote="" tag_sha="" tag_name=""
   while [[ $# -gt 0 ]]; do
@@ -673,7 +707,7 @@ main() {
     scan_paragraphs_tree "$source" >>"$hits"
     scan_binary_tree "$source" >>"$hits"
   else
-    local commits logopts c
+    local commits logopts c home
     local -a rev_args=() commit_list=()
     local doc_status=0
     # --diff-merges=first-parent includes lines that exist only in a merge
@@ -703,23 +737,31 @@ main() {
       done <<<"$commits"
       if [[ ${#commit_list[@]} -gt 0 ]]; then
         scan_commit_extras "$source" "${commit_list[@]}" >>"$hits"
-        set +e
-        added_doc_lines "$source" "${commit_list[@]}" | review_added_doc_lines >>"$hits"
-        doc_status=$?
-        set -e
+        # bootstrap.sh installs this hook for every repository. The doc stage
+        # rules are about this checkout's text, so another repository skips them.
+        home=$(cd "$root/.." && pwd)
+        if [[ $source == "$home" || $source == "$home"/* ]]; then
+          set +e
+          {
+            added_doc_lines "$source" "${commit_list[@]}"
+            commit_message_records "$source" "${commit_list[@]}"
+          } | review_added_doc_lines >>"$hits"
+          doc_status=$?
+          set -e
+        fi
       fi
     fi
     if [[ -n "$tag_sha" ]]; then
       scan_tag_object "$source" "$tag_sha" "${tag_name:-tag}" >>"$hits"
     fi
     if [[ $doc_status -ne 0 ]]; then
-      sort -u "$hits"
+      explain_hits "$hits"
       return 1
     fi
   fi
 
   if [[ -s "$hits" ]]; then
-    sort -u "$hits"
+    explain_hits "$hits"
     return 1
   fi
 }
