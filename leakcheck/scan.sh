@@ -129,16 +129,29 @@ ci_re() {
 # own root. One shared root is enough, so a repository with several roots counts.
 # A shallow clone's oldest commit is not a real root, so a shallow clone reads as
 # another repository and CI catches its text instead.
+# Git runs a hook with its own repository variables set, and a push from a
+# linked worktree sets an absolute GIT_DIR. Those win over -C, so without this
+# both reads below would land on the repository being pushed. Clearing every
+# variable Git names leaves the directory as the only thing that decides.
+dir_git() {
+  local dir=$1 v
+  shift
+  (
+    while IFS= read -r v; do
+      unset "$v"
+    done < <(git rev-parse --local-env-vars)
+    git -C "$dir" "$@"
+  )
+}
+
 is_this_repository() {
   local dir=$1 r
-  local -a roots=()
-  mapfile -t roots < <(git -C "$root/.." rev-list --max-parents=0 HEAD 2>/dev/null)
-  for r in "${roots[@]}"; do
+  while IFS= read -r r; do
     [[ -n $r ]] || continue
-    if git -C "$dir" cat-file -e "${r}^{commit}" 2>/dev/null; then
+    if dir_git "$dir" cat-file -e "${r}^{commit}" 2>/dev/null; then
       return 0
     fi
-  done
+  done < <(dir_git "$root/.." rev-list --max-parents=0 HEAD 2>/dev/null)
   return 1
 }
 

@@ -23,6 +23,12 @@ old_disables=$(grep -c 'shellcheck disable=SC2086' "$old_scan" || true)
 if grep -n 'shellcheck disable' "$root/scan.sh"; then
   bad "scan.sh disables shellcheck; pass the words as an array"
 fi
+
+# The hook runs whatever bash is on PATH, and macOS ships 3.2. A builtin that
+# arrived in bash 4 fails there, and so does expanding an empty array.
+if grep -n -E 'mapfile|readarray|declare -A|local -A' "$root/scan.sh" "$root/docstage.sh" "$root/hooks/dispatch" "$root/hooks/scan-push"; then
+  bad "a scan script uses a bash 4 builtin; macOS ships bash 3.2"
+fi
 rm -f "$old_scan"
 
 empty=$(mktemp)
@@ -506,6 +512,20 @@ git -C "$chain/src" worktree add -q "$chain/wt"
 : >"$trace"
 git -C "$chain/wt" -c core.hooksPath="$root/hooks" push -q origin HEAD:refs/heads/wt
 grep -q '^PRE-PUSH origin$' "$trace" || bad "chain-repo-hooks: worktree pre-push did not run"
+# A push from a linked worktree sets an absolute GIT_DIR, which wins over -C.
+# It must not make this unrelated repository look like the one that owns the
+# hook, or the rules that belong to that one would reject this push.
+printf 'Part %s-%s is the one it ships with.\n' B 52 >"$chain/wt/PARTS.md"
+git -C "$chain/wt" add PARTS.md
+git -C "$chain/wt" commit -q -m "$(printf 'Add %s-%s model' B 52)"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$chain/wt" -c core.hooksPath="$root/hooks" push origin HEAD:refs/heads/wt-docs >"$chain/wt-push.txt" 2>&1
+wt_code=$?
+set -e
+if [[ $wt_code -ne 0 ]]; then
+  bad "chain-repo-hooks: a worktree push of an unrelated repository was blocked"
+  cat "$chain/wt-push.txt" >&2
+fi
 before=$(grep -c '^PRE-PUSH ' "$trace" || true)
 token_line >>"$chain/src/README.md"
 git -C "$chain/src" add README.md
