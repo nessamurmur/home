@@ -89,12 +89,11 @@ need wrap.md denylist-context
 need edges.md private-box-path
 need edges.md tracker-id
 need edges.md email-address
-need context.md private-checkout
-need context.md decision-ledger
-paths=$(grep -c '^context\.md:[0-9][0-9]*:private-checkout$' "$hits" || true)
-[[ "$paths" -eq 3 ]] || bad "expected 3 private checkouts, got $paths"
-paths=$(grep -c '^context\.md:[0-9][0-9]*:decision-ledger$' "$hits" || true)
-[[ "$paths" -eq 2 ]] || bad "expected 2 ledger references, got $paths"
+
+if grep -q '^context\.md:' "$hits"; then
+  bad "context.md is left to the doc stage"
+  grep '^context\.md:' "$hits" >&2
+fi
 
 if grep -q '^negatives\.md:' "$hits"; then
   bad "negatives.md produced a hit"
@@ -175,34 +174,36 @@ doc_records() {
     printf '%s:%s:%s\n' "$2" "$n" "$text"
   done <"$1"
 }
-: >"$work/stage.txt"
 doc_records "$root/fixtures/context.md" context.md | review_added_doc_lines >"$work/stage.txt" || true
-grep '^context.md:' "$hits" | sort -u >"$work/context-scan.txt"
-sort -u "$work/stage.txt" >"$work/context-stage.txt"
-if ! cmp -s "$work/context-scan.txt" "$work/context-stage.txt"; then
-  bad "doc stage and scanner disagree on context.md"
-  diff -u "$work/context-scan.txt" "$work/context-stage.txt" >&2 || true
-fi
-# Every negative line passes the doc stage too, so both checks keep the same edges.
+paths=$(grep -c '^context\.md:[0-9][0-9]*:private-checkout$' "$work/stage.txt" || true)
+[[ "$paths" -eq 3 ]] || bad "expected 3 private checkouts, got $paths"
+paths=$(grep -c '^context\.md:[0-9][0-9]*:decision-ledger$' "$work/stage.txt" || true)
+[[ "$paths" -eq 2 ]] || bad "expected 2 ledger references, got $paths"
+# Every negative line passes the doc stage too.
 if ! doc_records "$root/fixtures/negatives.md" negatives.md | review_added_doc_lines >"$work/negatives-stage.txt"; then
   bad "doc stage blocked a line in negatives.md"
   cat "$work/negatives-stage.txt" >&2
 fi
 
 # The private-checkout and decision-ledger rules, run on a throwaway repository.
-# Its lines come from fixtures/context.md, so no real path or reference is needed.
+# Its lines come from fixtures/context.md, and printf builds the other ids, so
+# no real path or reference is needed. The repository gets its own copy of
+# leakcheck/, so that copy's scanner treats it as this checkout.
 syn="$work/synthetic"
 syn_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$syn" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
 mkdir -p "$syn"
 syn_git init -q -b main
 syn_git commit -q --allow-empty -m base
+base_sha=$(syn_git rev-parse HEAD)
+cp -R "$root" "$syn/leakcheck"
+own="$syn/leakcheck/scan.sh"
 mkdir -p "$syn/global"
 sed -n 1p "$root/fixtures/context.md" >"$syn/README.md"
 sed -n 3p "$root/fixtures/context.md" >"$syn/global/AGENTS.md"
 syn_git add README.md global/AGENTS.md
 syn_git commit -q -m "Add setup notes"
 path_sha=$(syn_git rev-parse HEAD)
-if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${path_sha}^..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${path_sha}^..${path_sha}" >"$work/path-hits.txt" 2>"$work/path-err.txt"; then
   bad "private-checkout: the synthetic commit was clean"
 fi
 grep -q '^README.md:[0-9][0-9]*:private-checkout$' "$work/path-hits.txt" || bad "private-checkout: README in the synthetic commit was missed"
@@ -216,11 +217,42 @@ grep -q '^global/AGENTS.md:[0-9][0-9]*:private-checkout$' "$work/path-docs.txt" 
 
 syn_git commit -q --allow-empty -m "Refresh the README" -m "$(sed -n 5p "$root/fixtures/context.md")"
 led_sha=$(syn_git rev-parse HEAD)
-if LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${led_sha}^..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${led_sha}^..${led_sha}" >"$work/led-hits.txt" 2>"$work/led-err.txt"; then
   bad "decision-ledger: the synthetic commit was clean"
 fi
 grep -q "^commit:${led_sha}:decision-ledger$" "$work/led-hits.txt" || bad "decision-ledger: commit message was not scanned"
 grep -q 'remove the ledger reference' "$work/led-err.txt" || bad "decision-ledger: error did not name the fix"
+
+# An id in a doc line and in a commit message blocks in this checkout.
+sed -n 7p "$root/fixtures/context.md" >"$syn/notes.md"
+syn_git add notes.md
+syn_git commit -q -m "$(printf 'Add %s-%s model' B 52)"
+id_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${id_sha}^..${id_sha}" >"$work/id-hits.txt" 2>/dev/null; then
+  bad "decision-ledger: an id in this checkout was clean"
+fi
+grep -q '^notes.md:1:decision-ledger$' "$work/id-hits.txt" || bad "decision-ledger: the id in notes.md was missed"
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/id-hits.txt" || bad "decision-ledger: the id in the commit message was missed"
+
+# Code in this checkout passes. The two rules read doc lines and commit messages.
+printf 'MODEL = "%s-%s"\n' F 16 >"$syn/app.py"
+printf '{"supplement": "%s-%s"}\n' B 12 >"$syn/data.json"
+printf 'Part %s-%s\n' B 52 >"$syn/notes.txt"
+printf 'cd ~/%s/%s/app\n' work projects >"$syn/run.sh"
+syn_git add app.py data.json notes.txt run.sh
+syn_git commit -q -m "Add the model"
+code_sha=$(syn_git rev-parse HEAD)
+if ! LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${code_sha}^..${code_sha}" >"$work/code-hits.txt" 2>&1; then
+  bad "public-context: code in this checkout was blocked"
+  cat "$work/code-hits.txt" >&2
+fi
+
+# bootstrap.sh installs the hook for every repository. Scanned by this
+# checkout's scanner, every commit above comes from another repository and passes.
+if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$syn" --range "${base_sha}..${code_sha}" >"$work/other-hits.txt" 2>&1; then
+  bad "public-context: another repository was blocked"
+  cat "$work/other-hits.txt" >&2
+fi
 
 # Scan main's tree with this checkout's allowlists, the ones a push from here gets.
 wt=$(mktemp -d)
