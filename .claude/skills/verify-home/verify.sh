@@ -446,28 +446,6 @@ docs() {
   else pass "docs: Last updated '$stamp' is $age months old"; fi
 }
 
-# $HOME in an assignment is ~. $share and $giggle expand from assignments in the same file.
-load_setup_vars() {
-  share_val=""
-  giggle_val=""
-  local file=$1 line name val
-  while IFS= read -r line || [[ -n $line ]]; do
-    line="${line#"${line%%[![:space:]]*}"}"
-    [[ $line == \#* ]] && continue
-    if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=\"(.*)\"[[:space:]]*$ ]]; then
-      name=${BASH_REMATCH[1]}
-      val=${BASH_REMATCH[2]}
-      val=${val//\$HOME/\~}
-      [[ -n $share_val ]] && val=${val//\$share/$share_val}
-      [[ -n $giggle_val ]] && val=${val//\$giggle/$giggle_val}
-      case $name in
-        share) share_val=$val ;;
-        giggle) giggle_val=$val ;;
-      esac
-    fi
-  done <"$file"
-}
-
 expand_setup_token() {
   local t=$1
   t=${t//\"/}
@@ -480,10 +458,13 @@ expand_setup_token() {
 # One canonical line per sparse clone and per sparse-checkout set.
 # A function body runs with its caller's arguments, so it is skipped and
 # each update_copy <dir> <url> <sparse path> call stands for both commands.
+# $HOME is ~. A share= or giggle= assignment applies to the lines after it,
+# as it would in a shell.
 parse_setup() {
   local file=$1 line in_fn=0
   local -a call=()
-  load_setup_vars "$file"
+  share_val=""
+  giggle_val=""
   while IFS= read -r line || [[ -n $line ]]; do
     if [[ $in_fn -eq 1 ]]; then
       [[ $line == \}* ]] && in_fn=0
@@ -496,7 +477,9 @@ parse_setup() {
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     [[ -z $line || $line == \#* ]] && continue
-    if [[ $line == update_copy\ * ]]; then
+    if [[ $line =~ ^(share|giggle)=(\"[^\"]*\")$ ]]; then
+      printf -v "${BASH_REMATCH[1]}_val" '%s' "$(expand_setup_token "${BASH_REMATCH[2]}")"
+    elif [[ $line == update_copy\ * ]]; then
       read -r -a call <<<"$line"
       printf 'clone %s %s\n' "$(expand_setup_token "${call[2]}")" "$(expand_setup_token "${call[1]}")"
       printf 'sparse %s %s\n' "$(expand_setup_token "${call[1]}")" "$(expand_setup_token "${call[3]}")"
@@ -579,10 +562,26 @@ setup_messages() { # setup_messages <rel> <diffs>
   done <<<"$diffs"
 }
 
+# commands_case <bootstrap> <name> <want: accepted|caught>. The doc is on stdin.
+commands_case() {
+  local boot=$1 name=$2 want=$3 doc="$scratch/commands-case.md" diffs got=accepted
+  cat >"$doc"
+  diffs=$(setup_diffs "$boot" "$doc")
+  [[ -n $diffs ]] && got=caught
+  printf '== %s: %s\n%s\n' "$name" "$got" "$diffs" >>"$out/commands-cases.txt"
+  if [[ $got == "$want" ]]; then
+    pass "commands: case '$name' is $want"
+  else
+    fail "commands: case '$name' is $got, want $want"
+  fi
+}
+
 # Claim: a doc that shows bootstrap's sparse clone uses the same URL, destination, and sparse path.
 commands() {
   echo "== commands" | tee -a "$out/summary.txt"
   local rel f diffs msgs line saw=0 parent hist parsed boot
+  # A path, not a launch. The fixture scan flags a launch of bootstrap.sh that is not isolated.
+  boot="${repo}/bootstrap.sh"
   while IFS= read -r rel; do
     [[ $rel == leakcheck/fixtures/* ]] && continue
     f="$repo/$rel"
@@ -590,8 +589,6 @@ commands() {
     parsed=$(parse_setup "$f")
     [[ -n $parsed ]] || continue
     saw=1
-    # A path, not a launch. The fixture scan flags a launch of bootstrap.sh that is not isolated.
-    boot="${repo}/bootstrap.sh"
     diffs=$(setup_diffs "$boot" "$f")
     msgs=$(setup_messages "$rel" "$diffs")
     if [[ -z $msgs ]]; then
@@ -604,6 +601,23 @@ commands() {
     fi
   done < <(git -C "$repo" ls-files '*.md')
   [[ $saw -eq 1 ]] || fail "commands: no doc shows the sparse clone commands from bootstrap.sh"
+
+  # Synthetic docs, compared with the current bootstrap.sh. Each case's diff is in commands-cases.txt.
+  : >"$out/commands-cases.txt"
+  commands_case "$boot" "wrong pstack destination" caught <<'DOC'
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins ~/plugins
+git -C ~/plugins sparse-checkout set pstack
+git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack ~/plugins/giggle-stack
+git -C ~/plugins/giggle-stack sparse-checkout set giggle-stack
+DOC
+  commands_case "$boot" "a later share= hides a wrong pstack destination" caught <<'DOC'
+share="$HOME/wrong"
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "$share"
+git -C "$share" sparse-checkout set pstack
+share="$HOME/.local/share/cursor-plugins"
+git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$share/giggle-stack"
+git -C "$share/giggle-stack" sparse-checkout set giggle-stack
+DOC
 
   parent=$(git -C "$repo" rev-parse '7e60d16^')
   hist="$scratch/commands-hist"
