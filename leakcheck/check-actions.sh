@@ -90,21 +90,34 @@ def self_check():
         "run: |2\n  echo ${{ github.sha }}\n",
         "run: |-2 # note\n  echo ${{ github.sha }}\n",
         "run: >-\n  echo ${{ github.sha }}\n",
+        "      - run: |2-\n          echo ${{ github.sha }}\n",
+        "      - run: >\n          echo ${{\n          github.sha }}\n",
+        "      - run: |\n          echo ${{ format('build-{0}', github.sha) }}\n",
     ]
     good_samples = [
         "env:\n  SHA: ${{ github.sha }}\nrun: |\n  echo \"$SHA\"\n",
         "- env:\n    SHA: ${{ github.sha }}\n  run: echo \"$SHA\"\n",
         "with:\n  range: ${{ steps.range.outputs.range }}\n",
+        "      - run: |\n          echo hi\n        env:\n          SHA: ${{ github.sha }}\n",
     ]
+    ok = True
     for sample in bad_samples:
-        if len(scan_text(sample, False)) != 1:
-            print("actions-run: self-check missed a run script", file=sys.stderr)
-            return False
+        hits = scan_text(sample, False)
+        if len(hits) != 1:
+            print(
+                f"actions-run: self-check missed a run script: {sample!r} gave {hits}",
+                file=sys.stderr,
+            )
+            ok = False
     for sample in good_samples:
-        if scan_text(sample, False):
-            print("actions-run: self-check flagged a value outside run", file=sys.stderr)
-            return False
-    return True
+        hits = scan_text(sample, False)
+        if hits:
+            print(
+                f"actions-run: self-check flagged a value outside run: {sample!r} gave {hits}",
+                file=sys.stderr,
+            )
+            ok = False
+    return ok
 
 def history_hits(commit, path):
     spec = f"{commit}:{path}"
