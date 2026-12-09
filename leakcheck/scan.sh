@@ -122,6 +122,26 @@ ci_re() {
   printf '%s' "$out"
 }
 
+# bootstrap.sh installs the hook for every repository, so the rules that belong
+# to this one recognize it by a root commit of the checkout that holds this
+# script, not by path. A separate clone shares that commit wherever it sits, a
+# symlinked path reaches it, and a repository nested inside the checkout has its
+# own root. One shared root is enough, so a repository with several roots counts.
+# A shallow clone's oldest commit is not a real root, so a shallow clone reads as
+# another repository and CI catches its text instead.
+is_this_repository() {
+  local dir=$1 r
+  local -a roots=()
+  mapfile -t roots < <(git -C "$root/.." rev-list --max-parents=0 HEAD 2>/dev/null)
+  for r in "${roots[@]}"; do
+    [[ -n $r ]] || continue
+    if git -C "$dir" cat-file -e "${r}^{commit}" 2>/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 denylist_path() {
   if [[ -n "${LEAKCHECK_DENYLIST+x}" ]]; then
     if [[ ! -f "$LEAKCHECK_DENYLIST" ]]; then
@@ -226,19 +246,18 @@ append_denylist() {
 build_config() {
   local dest=$1
   local allow_root=${2-}
-  local deny="" home base
+  local deny="" base
   deny=$(denylist_path) || return 1
   ensure_default_config
   base="$HOME/.local/share/leakcheck/gitleaks-default.toml"
-  home=$(cd "$root/.." && pwd)
   {
     printf 'title = "leakcheck"\n'
     printf '[extend]\n'
     printf 'path = "%s"\n' "$base"
     awk '/^title = / { next } { print }' "$root/gitleaks.toml"
-    # The fixture path is allowlisted only for this checkout. Another
+    # The fixture path is allowlisted only for this repository. Another
     # repository can contain the same directory and still be scanned.
-    if [[ -n "$allow_root" && ( "$allow_root" == "$home" || "$allow_root" == "$home"/* ) ]]; then
+    if [[ -n "$allow_root" ]] && is_this_repository "$allow_root"; then
       printf '\n[[allowlists]]\n'
       printf 'description = "Fixture files in the home checkout"\n'
       printf 'paths = [\n'
@@ -290,7 +309,9 @@ added_doc_lines() {
     if [[ -z "$parent" ]]; then
       parent=$(git -C "$repo" hash-object -t tree --stdin </dev/null)
     fi
-    git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk "$path_filter"
+    # core.quotePath would print a non-ASCII name in quotes and C escapes, and
+    # the extension check below would read the quoted spelling instead.
+    git -C "$repo" -c core.quotePath=false diff -U0 --no-color "$parent" "$c" -- | awk "$path_filter"
   done
 }
 
@@ -707,7 +728,7 @@ main() {
     scan_paragraphs_tree "$source" >>"$hits"
     scan_binary_tree "$source" >>"$hits"
   else
-    local commits logopts c home
+    local commits logopts c
     local -a rev_args=() commit_list=()
     local doc_status=0
     # --diff-merges=first-parent includes lines that exist only in a merge
@@ -737,10 +758,9 @@ main() {
       done <<<"$commits"
       if [[ ${#commit_list[@]} -gt 0 ]]; then
         scan_commit_extras "$source" "${commit_list[@]}" >>"$hits"
-        # bootstrap.sh installs this hook for every repository. The doc stage
-        # rules are about this checkout's text, so another repository skips them.
-        home=$(cd "$root/.." && pwd)
-        if [[ $source == "$home" || $source == "$home"/* ]]; then
+        # The doc stage rules are about this repository's text, so another
+        # repository skips them.
+        if is_this_repository "$source"; then
           set +e
           {
             added_doc_lines "$source" "${commit_list[@]}"
