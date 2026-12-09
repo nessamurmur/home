@@ -33,9 +33,9 @@ pstack's `show-me-your-work` and `principle-prove-it-works` skills are the long-
 
 ## giggle-stack and /giggle-mode
 
-When you're working **directly with me** (I'm in the conversation), use [giggle-stack](https://github.com/nessamurmur/giggle-stack) and work in `/giggle-mode`. `/giggle-mode` follows pstack's `poteto-mode` and adds one principle, Usefulness. If giggle-stack isn't in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
+Use [giggle-stack](https://github.com/nessamurmur/giggle-stack) and work in `/giggle-mode`. `/giggle-mode` follows pstack's `poteto-mode` and adds one principle, Usefulness. If giggle-stack isn't in your harness, install it. `pstack.md` next to this file explains how. The repo is usually at `~/code/home`, or see [GitHub](https://github.com/nessamurmur/home/blob/main/global/pstack.md).
 
-Headless agents spawned by other agents don't need `/giggle-mode`. They still follow everything above.
+Every agent, including headless ones spawned by other agents, starts with `/giggle-mode`.
 
 Each project should have a `verify-<app>` skill (pstack `create-verification-skill`). If a project has none, say so rather than improvising verification.
 
