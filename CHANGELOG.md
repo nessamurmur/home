@@ -10,3 +10,4 @@
 - `leakcheck/scan.sh` passes the commit list as an array. A `shellcheck disable` in that file fails the fixture check. The error says to pass the words as an array.
 - CI runs `leakcheck/test-fixtures.sh` on every push and pull request.
 - The leak check blocks a private checkout path and an internal ledger reference in this repository's added doc lines and commit messages. Other repositories and code files skip both rules. The hit names the fix: use `~/code/home`, or remove the ledger reference.
+- `verify.sh commands` checks that a doc which shows the sparse clone uses the same URL, destination, and sparse-checkout path as `bootstrap.sh`. The error says to copy those three from `bootstrap.sh`.
