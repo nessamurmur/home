@@ -13,8 +13,9 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 run_start = re.compile(r"^([ ]*)-[ ]+run:[ \t]*(.*)$|^([ ]*)run:[ \t]*(.*)$")
-expr = re.compile(r"\$\{\{[^}]*\}\}")
-block_header = re.compile(r"^(?:[|>][+-]?[0-9]*)?[ \t]*(?:#.*)?$")
+expr = "${{"
+advice = "actions-run: bind the `${{ }}` expression with env and read the shell variable inside run"
+block_header = re.compile(r"^(?:[|>](?:[+-][1-9]?|[1-9][+-]?)?)?[ \t]*(?:#.*)?$")
 fence_start = re.compile(r"^(`{3,})[ \t]*([A-Za-z0-9_-]*)[ \t]*$")
 
 def indent_of(line):
@@ -28,7 +29,7 @@ def scan_yaml(lines, line_no):
         if not match:
             i += 1
             continue
-        base = len(match.group(1) if match.group(1) is not None else match.group(3))
+        base = lines[i].index("run:")
         rest = (match.group(2) if match.group(2) is not None else match.group(4)).strip()
         number = line_no(i)
         if block_header.fullmatch(rest):
@@ -40,14 +41,12 @@ def scan_yaml(lines, line_no):
                     continue
                 if indent_of(line) <= base:
                     break
-                found = expr.search(line)
-                if found:
-                    hits.append((line_no(i), found.group(0)))
+                if expr in line:
+                    hits.append(line_no(i))
                 i += 1
             continue
-        found = expr.search(rest)
-        if found:
-            hits.append((number, found.group(0)))
+        if expr in rest:
+            hits.append(number)
         i += 1
     return hits
 
@@ -151,10 +150,8 @@ current = []
 for path in repo_files():
     text = path.read_text()
     rel = path.relative_to(root).as_posix()
-    for line, token in scan_text(text, path.suffix == ".md"):
-        current.append(
-            f"{rel}:{line}: actions-run: bind `{token}` with env and read the shell variable inside run"
-        )
+    for line in scan_text(text, path.suffix == ".md"):
+        current.append(f"{rel}:{line}: {advice}")
 
 past = "366c672906b32cd3503e0823c8e5c47ab4e437e1"
 past_paths = [
