@@ -446,8 +446,19 @@ docs() {
   else pass "docs: Last updated '$stamp' is $age months old"; fi
 }
 
+# One word as the shell would pass it, with the home directory written as ~.
+# The shell expands only an unquoted ~, so a quoted one is kept as written
+# and cannot match a home path. Single quotes keep $HOME as text.
 expand_setup_token() {
   local t=$1
+  if [[ $t == [\"\']\~* ]]; then
+    printf '%s\n' "$t"
+    return
+  fi
+  if [[ $t == \'*\' ]]; then
+    printf '%s\n' "${t:1:${#t}-2}"
+    return
+  fi
   t=${t//\"/}
   t=${t//\$HOME/\~}
   [[ -n $share_val ]] && t=${t//\$share/$share_val}
@@ -494,7 +505,6 @@ parse_setup() {
 parse_setup_clone() {
   local line=$1 i=2 url="" dest="" t
   local -a tokens=()
-  line=${line//\"/}
   read -r -a tokens <<<"$line"
   while [[ $i -lt ${#tokens[@]} ]]; do
     t=${tokens[$i]}
@@ -507,7 +517,7 @@ parse_setup_clone() {
         ;;
       *)
         if [[ -z $url ]]; then
-          url=$t
+          url=$(expand_setup_token "$t")
         elif [[ -z $dest ]]; then
           dest=$t
         fi
@@ -528,13 +538,12 @@ parse_setup_clone() {
 parse_setup_sparse() {
   local line=$1 dir paths="" i t seen=0
   local -a tokens=()
-  line=${line//\"/}
   read -r -a tokens <<<"$line"
   dir=$(expand_setup_token "${tokens[2]}")
   for ((i = 3; i < ${#tokens[@]}; i++)); do
     t=${tokens[$i]}
     if [[ $seen -eq 1 ]]; then
-      paths="$paths $t"
+      paths="$paths $(expand_setup_token "$t")"
     elif [[ $t == set ]]; then
       seen=1
     fi
@@ -609,6 +618,18 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugin
 git -C ~/plugins sparse-checkout set pstack
 git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack ~/plugins/giggle-stack
 git -C ~/plugins/giggle-stack sparse-checkout set giggle-stack
+DOC
+  commands_case "$boot" "quoted ~ in the pstack commands" caught <<'DOC'
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "~/.local/share/cursor-plugins"
+git -C "~/.local/share/cursor-plugins" sparse-checkout set pstack
+git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack ~/.local/share/cursor-plugins/giggle-stack
+git -C ~/.local/share/cursor-plugins/giggle-stack sparse-checkout set giggle-stack
+DOC
+  commands_case "$boot" "quoted \$HOME in every command" accepted <<'DOC'
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "$HOME/.local/share/cursor-plugins"
+git -C "$HOME/.local/share/cursor-plugins" sparse-checkout set pstack
+git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$HOME/.local/share/cursor-plugins/giggle-stack"
+git -C "$HOME/.local/share/cursor-plugins/giggle-stack" sparse-checkout set giggle-stack
 DOC
   commands_case "$boot" "a later share= hides a wrong pstack destination" caught <<'DOC'
 share="$HOME/wrong"
