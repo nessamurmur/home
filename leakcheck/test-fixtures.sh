@@ -213,12 +213,12 @@ fi
 grep -q "^commit:${led_sha}:decision-ledger$" "$work/led-hits.txt" || bad "decision-ledger: commit message was not scanned"
 grep -q 'remove the ledger reference' "$work/led-err.txt" || bad "decision-ledger: error did not name the fix"
 
+# Scan main's tree with this checkout's allowlists, the ones a push from here gets.
 wt=$(mktemp -d)
 git -C "$repo" worktree add --detach "$wt" origin/main >/dev/null
-rm -rf "$wt/leakcheck/fixtures"
-if ! LEAKCHECK_DENYLIST="$empty" "$root/scan.sh" --source "$wt" --no-git >"$work/main-hits.txt" 2>"$work/main-err.txt"; then
+if ! LEAKCHECK_DENYLIST="$empty" run_gitleaks "$wt" "" 1 "$repo" >"$work/main-hits.txt" 2>"$work/main-err.txt" || [[ -s $work/main-hits.txt ]]; then
   bad "origin/main tree is not quiet"
-  cat "$work/main-hits.txt" >&2
+  cat "$work/main-hits.txt" "$work/main-err.txt" >&2
 fi
 git -C "$repo" log -1 --format=%B origin/main | strip_identity_trailers | scan_text_blob "$repo" commit main >"$work/main-msg.txt" || true
 if [[ -s $work/main-msg.txt ]]; then
