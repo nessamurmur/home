@@ -143,14 +143,18 @@ dir_git() {
 # own root. One shared root is enough, so a repository with several roots counts.
 # A shallow clone's oldest commit is not a real root, so a shallow clone reads as
 # another repository and CI catches its text instead.
+# Exit 0 is this repository, 1 is another, and 2 means the checkout's history
+# could not be read, so the caller decides which way to fail.
 is_this_repository() {
-  local dir=$1 r
+  local dir=$1 r found=
   while IFS= read -r r; do
     [[ -n $r ]] || continue
+    found=1
     if dir_git "$dir" cat-file -e "${r}^{commit}" 2>/dev/null; then
       return 0
     fi
-  done < <(dir_git "$root/.." rev-list --max-parents=0 HEAD 2>/dev/null)
+  done < <(dir_git "$root/.." rev-list --max-parents=0 --all 2>/dev/null)
+  [[ -n $found ]] || return 2
   return 1
 }
 
@@ -771,8 +775,14 @@ main() {
       if [[ ${#commit_list[@]} -gt 0 ]]; then
         scan_commit_extras "$source" "${commit_list[@]}" >>"$hits"
         # The doc stage rules are about this repository's text, so another
-        # repository skips them.
-        if is_this_repository "$source"; then
+        # repository skips them. When this checkout's history cannot be read,
+        # every repository gets them rather than none.
+        local identity=0
+        is_this_repository "$source" || identity=$?
+        if [[ $identity -eq 2 ]]; then
+          echo "leak check: cannot read the history of $(cd "$root/.." && pwd), so the doc stage runs for this push" >&2
+        fi
+        if [[ $identity -ne 1 ]]; then
           set +e
           {
             added_doc_lines "$source" "${commit_list[@]}"
