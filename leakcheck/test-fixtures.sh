@@ -317,6 +317,26 @@ if ! LEAKCHECK_DENYLIST="$empty" "$own" --source "$nested" --new-branch "$nested
   cat "$work/nested-hits.txt" >&2
 fi
 
+# The roots come from every ref, so a checkout on an unborn orphan branch still
+# knows which repository it is.
+syn_branch=$(syn_git symbolic-ref --short HEAD)
+syn_git checkout -q --orphan unborn
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/orphan-hits.txt" 2>/dev/null; then
+  bad "scope: a clone was clean while this checkout sat on an unborn branch"
+fi
+syn_git checkout -q -f "$syn_branch"
+
+# A scanner whose checkout history cannot be read runs the rules for every
+# repository instead of skipping them, and says why.
+nogit="$work/scanner-without-history"
+mkdir -p "$nogit"
+cp -R "$syn/leakcheck" "$nogit/leakcheck"
+if GIT_CEILING_DIRECTORIES="$work" LEAKCHECK_DENYLIST="$empty" "$nogit/leakcheck/scan.sh" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/nogit-hits.txt" 2>"$work/nogit-err.txt"; then
+  bad "scope: a scanner without readable history let a ledger id through"
+fi
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/nogit-hits.txt" || bad "scope: a scanner without readable history missed the commit message"
+grep -q 'cannot read the history' "$work/nogit-err.txt" || bad "scope: a scanner without readable history did not say why"
+
 # core.quotePath wraps a non-ASCII path in quotes and C escapes. The extension
 # check read the quoted spelling, so the file's added lines skipped both rules.
 utf8=$(printf 'ledger-caf\303\251.md')
