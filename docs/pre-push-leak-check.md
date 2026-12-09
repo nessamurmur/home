@@ -46,12 +46,13 @@ The scan matches patterns and words. It does not judge meaning, so a phrase that
 
 ## Which repository those two rules apply to
 
-`bootstrap.sh` points Git at this repository's hook directory for every repository on the machine, so the hook decides at push time whether the repository being pushed is this one. It is this one when it holds a root commit of the checkout that holds `scan.sh`. No path is compared, so:
+`bootstrap.sh` points Git at this repository's hook directory for every repository on the machine, so the hook decides at push time whether the repository being pushed is this one. It is this one when it holds a root commit of any branch in the checkout that holds `scan.sh`. No path is compared, so:
 
 - A separate clone of this repository runs the two rules, wherever it sits on disk. A fork runs them too, because it shares the root commit.
-- A checkout reached through a symlink runs them. Git reports the resolved path and the hook path keeps the link, so the two spellings of the same checkout differ.
+- A repository you push from a symlinked path runs them. Git resolves the link, so the path you typed does not matter.
 - An independent repository nested inside the checkout does not run them. It has its own root commit.
 - A shallow clone of this repository does not run them. Its oldest commit is not the real root, so the push reads as another repository's and CI catches the text instead. Clone the full history.
+- If the checkout's history cannot be read, every push runs the two rules and the hook says so. A broken checkout blocks too much rather than too little.
 
 The same answer decides the `leakcheck/fixtures/` allowlist below.
 
