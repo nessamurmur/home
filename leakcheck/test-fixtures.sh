@@ -276,6 +276,53 @@ if git -C "$repo" rev-parse --verify --quiet origin/main >/dev/null; then
   fi
 fi
 
+# Which repository the two rules apply to. $own is the synthetic checkout's own
+# copy of the scanner, so $syn stands in for this repository and the cases below
+# are the ones a path comparison gets wrong.
+# A separate clone sits elsewhere on disk and shares the root commit.
+clone="$work/clone-of-home"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git clone -q "$syn" "$clone"
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/clone-hits.txt" 2>/dev/null; then
+  bad "scope: a separate clone of this repository was clean"
+fi
+grep -q '^notes.md:1:decision-ledger$' "$work/clone-hits.txt" || bad "scope: the doc line in a separate clone was missed"
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/clone-hits.txt" || bad "scope: the commit message in a separate clone was missed"
+
+# A symlink reaches the same repository. git reports the resolved path and the
+# hook path keeps the link, so the two spellings never matched.
+ln -s "$syn" "$work/home-by-symlink"
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$work/home-by-symlink" --range "${id_sha}^..${id_sha}" >"$work/link-hits.txt" 2>/dev/null; then
+  bad "scope: this repository behind a symlink was clean"
+fi
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/link-hits.txt" || bad "scope: the commit message behind a symlink was missed"
+
+# A repository nested inside the checkout has its own root commit, so its text
+# skips the rules. Its path sits under the checkout.
+nested="$syn/vendor-app"
+nested_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$nested" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+mkdir -p "$nested"
+nested_git init -q -b main
+printf 'Part %s-%s is the one it ships with.\n' B 52 >"$nested/README.md"
+nested_git add README.md
+nested_git commit -q -m "$(printf 'Add %s-%s model' B 52)"
+nested_sha=$(nested_git rev-parse HEAD)
+if ! LEAKCHECK_DENYLIST="$empty" "$own" --source "$nested" --new-branch "$nested_sha" >"$work/nested-hits.txt" 2>&1; then
+  bad "scope: a repository nested inside the checkout was blocked"
+  cat "$work/nested-hits.txt" >&2
+fi
+
+# core.quotePath wraps a non-ASCII path in quotes and C escapes. The extension
+# check read the quoted spelling, so the file's added lines skipped both rules.
+utf8=$(printf 'ledger-caf\303\251.md')
+sed -n 7p "$root/fixtures/context.md" >"$syn/$utf8"
+syn_git add -- "$utf8"
+syn_git commit -q -m "Add a short note"
+utf8_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${utf8_sha}^..${utf8_sha}" >"$work/utf8-hits.txt" 2>/dev/null; then
+  bad "quoted path: a doc file with a non-ASCII name was clean"
+fi
+grep -q "^${utf8}:1:decision-ledger$" "$work/utf8-hits.txt" || bad "quoted path: the line under a non-ASCII name was missed"
+
 git_id() {
   git -C "$1" config user.email "test@example.com"
   git -C "$1" config user.name "test"
