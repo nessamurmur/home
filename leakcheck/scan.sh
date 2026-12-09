@@ -254,17 +254,12 @@ build_config() {
   } >"$dest"
 }
 
+# Fixture files are the cases the checks should catch. The doc stage runs on
+# this checkout only, so leakcheck/fixtures is always skipped.
 added_doc_lines() {
   local repo=$1
   shift
-  local c parent path_filter home repo_abs skip_fixtures=0
-  # Fixture files in this checkout are the cases the scanner should catch.
-  # Another repository's leakcheck/fixtures directory is still reviewed.
-  home=$(cd "$root/.." && pwd)
-  repo_abs=$(cd "$repo" && pwd)
-  if [[ $repo_abs == "$home" || $repo_abs == "$home"/* ]]; then
-    skip_fixtures=1
-  fi
+  local c parent path_filter
   path_filter='
     /^\+\+\+ / {
       path = substr($0, 5)
@@ -281,7 +276,7 @@ added_doc_lines() {
     }
     /^\+/ && !/^\+\+\+/ {
       text = substr($0, 2)
-      if (!(skip == 1 && path ~ /(^|\/)leakcheck\/fixtures\//)) {
+      if (path !~ /(^|\/)leakcheck\/fixtures\//) {
         if (path ~ /\.md$/ || path ~ /(^|\/)docs\// || path ~ /(^|\/)AGENTS\.md$/) {
           printf "%s:%d:%s\n", path, line, text
         }
@@ -295,7 +290,17 @@ added_doc_lines() {
     if [[ -z "$parent" ]]; then
       parent=$(git -C "$repo" hash-object -t tree --stdin </dev/null)
     fi
-    git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk -v skip="$skip_fixtures" "$path_filter"
+    git -C "$repo" diff -U0 --no-color "$parent" "$c" -- | awk "$path_filter"
+  done
+}
+
+# One commit:<sha>:text record per paragraph, the unit the scanner reads a message in.
+commit_message_records() {
+  local repo=$1 c
+  shift
+  for c in "$@"; do
+    [[ -z "$c" ]] && continue
+    git -C "$repo" log -1 --format=%B "$c" | join_paragraphs | awk -v c="$c" '{ printf "commit:%s:%s\n", c, $0 }'
   done
 }
 
@@ -702,7 +707,7 @@ main() {
     scan_paragraphs_tree "$source" >>"$hits"
     scan_binary_tree "$source" >>"$hits"
   else
-    local commits logopts c
+    local commits logopts c home
     local -a rev_args=() commit_list=()
     local doc_status=0
     # --diff-merges=first-parent includes lines that exist only in a merge
@@ -732,10 +737,18 @@ main() {
       done <<<"$commits"
       if [[ ${#commit_list[@]} -gt 0 ]]; then
         scan_commit_extras "$source" "${commit_list[@]}" >>"$hits"
-        set +e
-        added_doc_lines "$source" "${commit_list[@]}" | review_added_doc_lines >>"$hits"
-        doc_status=$?
-        set -e
+        # bootstrap.sh installs this hook for every repository. The doc stage
+        # rules are about this checkout's text, so another repository skips them.
+        home=$(cd "$root/.." && pwd)
+        if [[ $source == "$home" || $source == "$home"/* ]]; then
+          set +e
+          {
+            added_doc_lines "$source" "${commit_list[@]}"
+            commit_message_records "$source" "${commit_list[@]}"
+          } | review_added_doc_lines >>"$hits"
+          doc_status=$?
+          set -e
+        fi
       fi
     fi
     if [[ -n "$tag_sha" ]]; then

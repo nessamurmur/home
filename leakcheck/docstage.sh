@@ -1,7 +1,9 @@
 # review_added_doc_lines reads added documentation lines on stdin.
 # Each record is path:line:text. One record per added line.
 # A path counts when it ends in .md, sits under docs/, or is named AGENTS.md.
+# A commit message arrives as commit:<sha>:text, one record per paragraph.
 # It blocks a private checkout path and an internal ledger reference.
+# scan.sh calls it for this checkout only.
 # Exit 0 passes the push. Exit 1 blocks it.
 # On a block, print one path:line:rule line per hit.
 

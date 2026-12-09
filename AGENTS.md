@@ -16,7 +16,7 @@ Verify changes with the `verify-home` skill at `.claude/skills/verify-home/` (pl
 
 `bootstrap.sh` sets `core.hooksPath` to `leakcheck/hooks`. The `pre-push` hook scans the commits being pushed and exits 1 when it finds a hit, then runs the repository's own hook and the hook directory bootstrap replaced. A repository-local `core.hooksPath` hides the check. Do not pass `--no-verify` to git. Do not point `LEAKCHECK_GITLEAKS` at another program. The setup steps are in [`docs/pre-push-leak-check.md`](docs/pre-push-leak-check.md).
 
-Added documentation lines go through `review_added_doc_lines` in `leakcheck/docstage.sh`. It reads `path:line:text` records on stdin, one per added line in a `*.md` file, a file under `docs/`, or a file named `AGENTS.md`. It blocks a private checkout path and an internal ledger reference. Exit 0 passes. Exit 1 blocks, and stdout lists `path:line:rule` for each hit. Commit messages are scanned for the same two rules.
+Added documentation lines go through `review_added_doc_lines` in `leakcheck/docstage.sh`. It reads `path:line:text` records on stdin, one per added line in a `*.md` file, a file under `docs/`, or a file named `AGENTS.md`, and one `commit:<sha>:text` record per paragraph of a commit message. It blocks a private checkout path and an internal ledger reference. Exit 0 passes. Exit 1 blocks, and stdout lists `path:line:rule` for each hit. The scan runs it only for a push from this checkout. Bootstrap installs the hook for every repository, and another repository's code, docs and commit messages are not held to these two rules.
 
 ## Pull request check
 
