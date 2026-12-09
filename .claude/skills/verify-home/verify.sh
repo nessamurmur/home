@@ -478,14 +478,29 @@ expand_setup_token() {
 }
 
 # One canonical line per sparse clone and per sparse-checkout set.
+# A function body runs with its caller's arguments, so it is skipped and
+# each update_copy <dir> <url> <sparse path> call stands for both commands.
 parse_setup() {
-  local file=$1 line
+  local file=$1 line in_fn=0
+  local -a call=()
   load_setup_vars "$file"
   while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $in_fn -eq 1 ]]; then
+      [[ $line == \}* ]] && in_fn=0
+      continue
+    fi
+    if [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*\{ ]]; then
+      in_fn=1
+      continue
+    fi
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
     [[ -z $line || $line == \#* ]] && continue
-    if [[ $line == git\ clone\ * && $line == *--sparse* ]]; then
+    if [[ $line == update_copy\ * ]]; then
+      read -r -a call <<<"$line"
+      printf 'clone %s %s\n' "$(expand_setup_token "${call[2]}")" "$(expand_setup_token "${call[1]}")"
+      printf 'sparse %s %s\n' "$(expand_setup_token "${call[1]}")" "$(expand_setup_token "${call[3]}")"
+    elif [[ $line == git\ clone\ * && $line == *--sparse* ]]; then
       parse_setup_clone "$line"
     elif [[ $line == git\ -C\ * && $line == *sparse-checkout\ set\ * ]]; then
       parse_setup_sparse "$line"

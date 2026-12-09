@@ -4,7 +4,7 @@ A person following `global/pstack.md` (or any other doc that shows the same spar
 
 ## Sub-features
 
-- `commands-match` compares each sparse clone and each `sparse-checkout set` in the docs with the commands `bootstrap.sh` runs. `--quiet` is ignored. `$HOME` is `~`. `$share` and `$giggle` expand from the assignments in that file. A missing destination is the last segment of the URL.
+- `commands-match` compares each sparse clone and each `sparse-checkout set` in the docs with the commands `bootstrap.sh` runs. `--quiet` is ignored. `$HOME` is `~`. `$share` and `$giggle` expand from the assignments in that file. A missing destination is the last segment of the URL. `bootstrap.sh` runs both commands inside `update_copy`, so each `update_copy <dir> <url> <sparse path>` call is what gets compared.
 - `commands-history` runs the same comparison on the parent of `7e60d16`. That doc's giggle-stack commands fail, and its pstack commands still match.
 
 ## How to get to it (user POV)
