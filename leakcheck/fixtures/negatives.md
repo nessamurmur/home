@@ -27,3 +27,5 @@ QR-17 stays a two-letter example.
 A backup sits in ~/sample/projects-backup/app.
 
 An old copy sits in ~/sample/projects.old/app.
+
+Part Q-15A is a model number.

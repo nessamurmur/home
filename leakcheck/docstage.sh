@@ -10,7 +10,7 @@ public_context_rules() {
   # Trailing punctuation may follow projects, but not a longer directory name.
   local path_re='~/[A-Za-z0-9][A-Za-z0-9._-]*/projects[._-]*([^A-Za-z0-9._-]|$)'
   local phrase_re='(^|[^[:alnum:]])decision[[:space:]]+ledger([^[:alnum:]]|$)'
-  local id_re='(^|[^[:alnum:]])[A-Z]-[0-9]+([^0-9]|$)'
+  local id_re='(^|[^A-Za-z0-9_])[A-Z]-[0-9]+([^A-Za-z0-9_]|$)'
   local ledger=0
   if [[ $text =~ $path_re ]]; then
     printf '%s\n' private-checkout
