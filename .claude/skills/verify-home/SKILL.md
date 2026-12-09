@@ -49,6 +49,7 @@ Each feature in [`features/`](features/README.md) has the exact commands and the
   - `pstack-skills.txt` and `docs-links.txt`: every link with its HTTP code.
   - `giggle-order-seed.txt`: the clone that creates giggle-stack before pstack.
   - `commands-7e60d16-parent.txt`: the clone commands from the parent of `7e60d16`, which the check catches.
+  - `commands-cases.txt`: each synthetic doc the `commands` check compares, with its verdict and diff.
 - **Exit code:** the number of FAIL lines, so `0` means every checked claim held.
 - **Proof standard:**
   - Quote the `summary.txt` lines in your report, and name the evidence dir.

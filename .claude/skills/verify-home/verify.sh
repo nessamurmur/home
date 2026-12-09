@@ -552,11 +552,24 @@ parse_setup_sparse() {
   printf 'sparse %s %s\n' "$dir" "$paths"
 }
 
-setup_diffs() { # setup_diffs <bootstrap> <doc>
-  local boot=$1 doc=$2 tmp
+# setup_diffs <bootstrap> <doc> [all]. By default only the checkouts the doc
+# names count: a bootstrap clone of the same URL, or into a directory the doc
+# runs sparse-checkout in. With all, the doc must show every checkout.
+setup_diffs() {
+  local boot=$1 doc=$2 scope=${3-} tmp
   tmp=$(mktemp -d)
   parse_setup "$boot" | sort >"$tmp/boot"
   parse_setup "$doc" | sort >"$tmp/doc"
+  if [[ $scope != all ]]; then
+    # The doc is read first, then bootstrap twice. FNR == 1 counts the passes.
+    awk '
+      FNR == 1 { pass++ }
+      pass == 1 { if ($1 == "clone") url[$2] = 1; else dir[$2] = 1; next }
+      pass == 2 { if ($1 == "clone" && ($2 in url || $3 in dir)) keep[$3] = 1; next }
+      ($1 == "clone" && $3 in keep) || ($1 == "sparse" && $2 in keep)
+    ' "$tmp/doc" "$tmp/boot" "$tmp/boot" >"$tmp/named"
+    mv "$tmp/named" "$tmp/boot"
+  fi
   comm -23 "$tmp/boot" "$tmp/doc" | sed 's/^/missing /'
   comm -13 "$tmp/boot" "$tmp/doc" | sed 's/^/extra /'
   rm -rf "$tmp"
@@ -571,11 +584,11 @@ setup_messages() { # setup_messages <rel> <diffs>
   done <<<"$diffs"
 }
 
-# commands_case <bootstrap> <name> <want: accepted|caught>. The doc is on stdin.
+# commands_case <bootstrap> <name> <want: accepted|caught> [all]. The doc is on stdin.
 commands_case() {
-  local boot=$1 name=$2 want=$3 doc="$scratch/commands-case.md" diffs got=accepted
+  local boot=$1 name=$2 want=$3 scope=${4-} doc="$scratch/commands-case.md" diffs got=accepted
   cat >"$doc"
-  diffs=$(setup_diffs "$boot" "$doc")
+  diffs=$(setup_diffs "$boot" "$doc" "$scope")
   [[ -n $diffs ]] && got=caught
   printf '== %s: %s\n%s\n' "$name" "$got" "$diffs" >>"$out/commands-cases.txt"
   if [[ $got == "$want" ]]; then
@@ -588,7 +601,7 @@ commands_case() {
 # Claim: a doc that shows bootstrap's sparse clone uses the same URL, destination, and sparse path.
 commands() {
   echo "== commands" | tee -a "$out/summary.txt"
-  local rel f diffs msgs line saw=0 parent hist parsed boot
+  local rel f diffs msgs line saw=0 parent hist parsed boot scope
   # A path, not a launch. The fixture scan flags a launch of bootstrap.sh that is not isolated.
   boot="${repo}/bootstrap.sh"
   while IFS= read -r rel; do
@@ -598,7 +611,10 @@ commands() {
     parsed=$(parse_setup "$f")
     [[ -n $parsed ]] || continue
     saw=1
-    diffs=$(setup_diffs "$boot" "$f")
+    scope=""
+    # The canonical guide shows every checkout bootstrap keeps.
+    [[ $rel == global/pstack.md ]] && scope=all
+    diffs=$(setup_diffs "$boot" "$f" "$scope")
     msgs=$(setup_messages "$rel" "$diffs")
     if [[ -z $msgs ]]; then
       pass "commands: $rel matches bootstrap.sh"
@@ -631,6 +647,14 @@ git -C "$HOME/.local/share/cursor-plugins" sparse-checkout set pstack
 git clone --depth 1 --filter=blob:none --sparse https://github.com/nessamurmur/giggle-stack "$HOME/.local/share/cursor-plugins/giggle-stack"
 git -C "$HOME/.local/share/cursor-plugins/giggle-stack" sparse-checkout set giggle-stack
 DOC
+  commands_case "$boot" "pstack recipe only" accepted <<'DOC'
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins ~/.local/share/cursor-plugins
+git -C ~/.local/share/cursor-plugins sparse-checkout set pstack
+DOC
+  commands_case "$boot" "global/pstack.md without the giggle-stack recipe" caught all <<'DOC'
+git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins ~/.local/share/cursor-plugins
+git -C ~/.local/share/cursor-plugins sparse-checkout set pstack
+DOC
   commands_case "$boot" "a later share= hides a wrong pstack destination" caught <<'DOC'
 share="$HOME/wrong"
 git clone --depth 1 --filter=blob:none --sparse https://github.com/cursor/plugins "$share"
@@ -645,7 +669,7 @@ DOC
   mkdir -p "$hist"
   git -C "$repo" show "$parent:bootstrap.sh" >"$hist/bootstrap.sh"
   git -C "$repo" show "$parent:global/pstack.md" >"$hist/pstack.md"
-  diffs=$(setup_diffs "$hist/bootstrap.sh" "$hist/pstack.md")
+  diffs=$(setup_diffs "$hist/bootstrap.sh" "$hist/pstack.md" all)
   msgs=$(setup_messages "global/pstack.md" "$diffs")
   printf '%s\n' "$msgs" >"$out/commands-7e60d16-parent.txt"
   if [[ -z $msgs ]]; then
