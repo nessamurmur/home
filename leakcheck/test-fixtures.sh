@@ -92,7 +92,7 @@ need edges.md email-address
 need context.md private-checkout
 need context.md decision-ledger
 paths=$(grep -c '^context\.md:[0-9][0-9]*:private-checkout$' "$hits" || true)
-[[ "$paths" -eq 2 ]] || bad "expected 2 private checkouts, got $paths"
+[[ "$paths" -eq 3 ]] || bad "expected 3 private checkouts, got $paths"
 paths=$(grep -c '^context\.md:[0-9][0-9]*:decision-ledger$' "$hits" || true)
 [[ "$paths" -eq 2 ]] || bad "expected 2 ledger references, got $paths"
 
@@ -166,18 +166,27 @@ printf 'README.md:1:Use ~/%s/%s\n' code home | review_added_doc_lines || bad "pu
 printf 'README.md:1:Look in ~/%s for clones\n' projects | review_added_doc_lines || bad "tilde projects was blocked"
 printf 'README.md:1:%s-17 stays\n' QR | review_added_doc_lines || bad "two-letter id was blocked"
 printf 'README.md:1:%s-256 stays\n' SHA | review_added_doc_lines || bad "hash name was blocked"
-n=0
+# doc_records <file> <name>: one name:line:text record per non-empty line.
+doc_records() {
+  local n=0 text
+  while IFS= read -r text || [[ -n $text ]]; do
+    n=$((n + 1))
+    [[ -z $text ]] && continue
+    printf '%s:%s:%s\n' "$2" "$n" "$text"
+  done <"$1"
+}
 : >"$work/stage.txt"
-while IFS= read -r text || [[ -n $text ]]; do
-  n=$((n + 1))
-  [[ -z $text ]] && continue
-  printf 'context.md:%s:%s\n' "$n" "$text"
-done <"$root/fixtures/context.md" | review_added_doc_lines >"$work/stage.txt" || true
+doc_records "$root/fixtures/context.md" context.md | review_added_doc_lines >"$work/stage.txt" || true
 grep '^context.md:' "$hits" | sort -u >"$work/context-scan.txt"
 sort -u "$work/stage.txt" >"$work/context-stage.txt"
 if ! cmp -s "$work/context-scan.txt" "$work/context-stage.txt"; then
   bad "doc stage and scanner disagree on context.md"
   diff -u "$work/context-scan.txt" "$work/context-stage.txt" >&2 || true
+fi
+# Every negative line passes the doc stage too, so both checks keep the same edges.
+if ! doc_records "$root/fixtures/negatives.md" negatives.md | review_added_doc_lines >"$work/negatives-stage.txt"; then
+  bad "doc stage blocked a line in negatives.md"
+  cat "$work/negatives-stage.txt" >&2
 fi
 
 # The private-checkout and decision-ledger rules, run on a throwaway repository.

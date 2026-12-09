@@ -69,7 +69,7 @@ keywords = ["claude.ai", "cursor.com/agents"]
 [[rules]]
 id = "private-checkout"
 description = "A tilde path into a projects directory. Use ~/code/home."
-regex = '''~/[A-Za-z0-9][A-Za-z0-9._-]*/projects(?:[^A-Za-z0-9_]|$)'''
+regex = '''~/[A-Za-z0-9][A-Za-z0-9._-]*/projects[._-]*(?:[^A-Za-z0-9._-]|$)'''
 keywords = ["~/"]
 
 [[rules]]

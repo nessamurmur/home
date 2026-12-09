@@ -7,7 +7,8 @@
 
 public_context_rules() {
   local text=$1
-  local path_re='~/[A-Za-z0-9][A-Za-z0-9._-]*/projects([^A-Za-z0-9_]|$)'
+  # Trailing punctuation may follow projects, but not a longer directory name.
+  local path_re='~/[A-Za-z0-9][A-Za-z0-9._-]*/projects[._-]*([^A-Za-z0-9._-]|$)'
   local phrase_re='(^|[^[:alnum:]])decision[[:space:]]+ledger([^[:alnum:]]|$)'
   local id_re='(^|[^[:alnum:]])[A-Z]-[0-9]+([^0-9]|$)'
   local ledger=0
