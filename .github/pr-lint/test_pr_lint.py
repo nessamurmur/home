@@ -116,6 +116,22 @@ class GitTests(unittest.TestCase):
         self.git("commit", "-q", "-m", msg)
         return self.git("rev-parse", "HEAD")
 
+    def commit_quoted_as_sha(self, msg):
+        """Commit, and amend until the short id has a hex letter.
+
+        The doc-sha rule skips a hex string with no letter a-f, so it does not
+        flag plain numbers. A random short id is all digits about 4% of the
+        time, and a test that quotes one as a commit id then fails.
+        """
+        sha = self.commit(msg)
+        n = 0
+        while not re.search(r"[a-f]", sha[:7]):
+            n += 1
+            self.git("-c", f"core.hooksPath={os.devnull}", "commit", "-q", "--amend", "--no-edit",
+                     "--date", f"2000-01-01T00:00:{n:02d}Z")
+            sha = self.git("rev-parse", "HEAD")
+        return sha
+
     def run_main(self, *extra, body=SCAN, branch="garden/demo", title="Add a demo", actions=False):
         bodyfile = Path(self.repo, ".git", "body.md")
         bodyfile.write_text(body, encoding="utf-8")
@@ -190,7 +206,7 @@ class GitTests(unittest.TestCase):
         good = self.base
         self.git("checkout", "-q", "-b", "side")
         self.write("s.txt", "s\n")
-        side = self.commit("Side work")
+        side = self.commit_quoted_as_sha("Side work")
         self.git("checkout", "-q", "main")
         self.write("NOTES.md", f"Landed in {good[:7]} and {good}.\nDeadline 2026, colour deadbee, id 1234567.\n")
         head = self.commit("Notes")
@@ -210,7 +226,7 @@ class GitTests(unittest.TestCase):
         good = self.base
         self.git("checkout", "-q", "-b", "side")
         self.write("s.txt", "s\n")
-        side = self.commit("Side work")
+        side = self.commit_quoted_as_sha("Side work")
         self.git("checkout", "-q", "main")
         self.write("NOTES.md", f"Landed in {good[:7].upper()} and {good.upper()}.\n")
         head = self.commit("Notes")
