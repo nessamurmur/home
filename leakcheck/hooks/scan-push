@@ -13,6 +13,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [[ "$local_sha" == "$zero" ]]; then
     continue
   fi
+  # bash 3.2 with set -u treats an empty array expansion as unset. Every branch
+  # push leaves tag_args empty, so expand it only when it has elements.
   tag_args=()
   if [[ "$(git cat-file -t "$local_sha" 2>/dev/null || true)" == "tag" ]]; then
     tag_args=(--tag "$local_sha" --tag-name "${local_ref#refs/tags/}")
@@ -21,11 +23,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # local commits instead of refusing with "Invalid revision range".
   if [[ "$remote_sha" == "$zero" ]] || ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
     if [[ -n "$remote" ]]; then
-      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" --remote "$remote" "${tag_args[@]}"
+      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" --remote "$remote" ${tag_args[@]+"${tag_args[@]}"}
     else
-      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" "${tag_args[@]}"
+      "$root/scan.sh" --source "$repo" --new-branch "$local_sha" ${tag_args[@]+"${tag_args[@]}"}
     fi
   else
-    "$root/scan.sh" --source "$repo" --range "${remote_sha}..${local_sha}" "${tag_args[@]}"
+    "$root/scan.sh" --source "$repo" --range "${remote_sha}..${local_sha}" ${tag_args[@]+"${tag_args[@]}"}
   fi
 done

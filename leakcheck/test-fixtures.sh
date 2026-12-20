@@ -23,6 +23,12 @@ old_disables=$(grep -c 'shellcheck disable=SC2086' "$old_scan" || true)
 if grep -n 'shellcheck disable' "$root/scan.sh"; then
   bad "scan.sh disables shellcheck; pass the words as an array"
 fi
+
+# The hook runs whatever bash is on PATH, and macOS ships 3.2. A builtin that
+# arrived in bash 4 fails there, and so does expanding an empty array.
+if grep -n -E 'mapfile|readarray|declare -A|local -A' "$root/scan.sh" "$root/docstage.sh" "$root/hooks/dispatch" "$root/hooks/scan-push"; then
+  bad "a scan script uses a bash 4 builtin; macOS ships bash 3.2"
+fi
 rm -f "$old_scan"
 
 empty=$(mktemp)
@@ -276,6 +282,73 @@ if git -C "$repo" rev-parse --verify --quiet origin/main >/dev/null; then
   fi
 fi
 
+# Which repository the two rules apply to. $own is the synthetic checkout's own
+# copy of the scanner, so $syn stands in for this repository and the cases below
+# are the ones a path comparison gets wrong.
+# A separate clone sits elsewhere on disk and shares the root commit.
+clone="$work/clone-of-home"
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git clone -q "$syn" "$clone"
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/clone-hits.txt" 2>/dev/null; then
+  bad "scope: a separate clone of this repository was clean"
+fi
+grep -q '^notes.md:1:decision-ledger$' "$work/clone-hits.txt" || bad "scope: the doc line in a separate clone was missed"
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/clone-hits.txt" || bad "scope: the commit message in a separate clone was missed"
+
+# A symlink reaches the same repository. git reports the resolved path and the
+# hook path keeps the link, so the two spellings never matched.
+ln -s "$syn" "$work/home-by-symlink"
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$work/home-by-symlink" --range "${id_sha}^..${id_sha}" >"$work/link-hits.txt" 2>/dev/null; then
+  bad "scope: this repository behind a symlink was clean"
+fi
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/link-hits.txt" || bad "scope: the commit message behind a symlink was missed"
+
+# A repository nested inside the checkout has its own root commit, so its text
+# skips the rules. Its path sits under the checkout.
+nested="$syn/vendor-app"
+nested_git() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$nested" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false "$@"; }
+mkdir -p "$nested"
+nested_git init -q -b main
+printf 'Part %s-%s is the one it ships with.\n' B 52 >"$nested/README.md"
+nested_git add README.md
+nested_git commit -q -m "$(printf 'Add %s-%s model' B 52)"
+nested_sha=$(nested_git rev-parse HEAD)
+if ! LEAKCHECK_DENYLIST="$empty" "$own" --source "$nested" --new-branch "$nested_sha" >"$work/nested-hits.txt" 2>&1; then
+  bad "scope: a repository nested inside the checkout was blocked"
+  cat "$work/nested-hits.txt" >&2
+fi
+
+# The roots come from every ref, so a checkout on an unborn orphan branch still
+# knows which repository it is.
+syn_branch=$(syn_git symbolic-ref --short HEAD)
+syn_git checkout -q --orphan unborn
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/orphan-hits.txt" 2>/dev/null; then
+  bad "scope: a clone was clean while this checkout sat on an unborn branch"
+fi
+syn_git checkout -q -f "$syn_branch"
+
+# A scanner whose checkout history cannot be read runs the rules for every
+# repository instead of skipping them, and says why.
+nogit="$work/scanner-without-history"
+mkdir -p "$nogit"
+cp -R "$syn/leakcheck" "$nogit/leakcheck"
+if GIT_CEILING_DIRECTORIES="$work" LEAKCHECK_DENYLIST="$empty" "$nogit/leakcheck/scan.sh" --source "$clone" --range "${id_sha}^..${id_sha}" >"$work/nogit-hits.txt" 2>"$work/nogit-err.txt"; then
+  bad "scope: a scanner without readable history let a ledger id through"
+fi
+grep -q "^commit:${id_sha}:decision-ledger$" "$work/nogit-hits.txt" || bad "scope: a scanner without readable history missed the commit message"
+grep -q 'cannot read the history' "$work/nogit-err.txt" || bad "scope: a scanner without readable history did not say why"
+
+# core.quotePath wraps a non-ASCII path in quotes and C escapes. The extension
+# check read the quoted spelling, so the file's added lines skipped both rules.
+utf8=$(printf 'ledger-caf\303\251.md')
+sed -n 7p "$root/fixtures/context.md" >"$syn/$utf8"
+syn_git add -- "$utf8"
+syn_git commit -q -m "Add a short note"
+utf8_sha=$(syn_git rev-parse HEAD)
+if LEAKCHECK_DENYLIST="$empty" "$own" --source "$syn" --range "${utf8_sha}^..${utf8_sha}" >"$work/utf8-hits.txt" 2>/dev/null; then
+  bad "quoted path: a doc file with a non-ASCII name was clean"
+fi
+grep -q "^${utf8}:1:decision-ledger$" "$work/utf8-hits.txt" || bad "quoted path: the line under a non-ASCII name was missed"
+
 git_id() {
   git -C "$1" config user.email "test@example.com"
   git -C "$1" config user.name "test"
@@ -459,6 +532,20 @@ git -C "$chain/src" worktree add -q "$chain/wt"
 : >"$trace"
 git -C "$chain/wt" -c core.hooksPath="$root/hooks" push -q origin HEAD:refs/heads/wt
 grep -q '^PRE-PUSH origin$' "$trace" || bad "chain-repo-hooks: worktree pre-push did not run"
+# A push from a linked worktree sets an absolute GIT_DIR, which wins over -C.
+# It must not make this unrelated repository look like the one that owns the
+# hook, or the rules that belong to that one would reject this push.
+printf 'Part %s-%s is the one it ships with.\n' B 52 >"$chain/wt/PARTS.md"
+git -C "$chain/wt" add PARTS.md
+git -C "$chain/wt" commit -q -m "$(printf 'Add %s-%s model' B 52)"
+set +e
+LEAKCHECK_DENYLIST="$empty" git -C "$chain/wt" -c core.hooksPath="$root/hooks" push origin HEAD:refs/heads/wt-docs >"$chain/wt-push.txt" 2>&1
+wt_code=$?
+set -e
+if [[ $wt_code -ne 0 ]]; then
+  bad "chain-repo-hooks: a worktree push of an unrelated repository was blocked"
+  cat "$chain/wt-push.txt" >&2
+fi
 before=$(grep -c '^PRE-PUSH ' "$trace" || true)
 token_line >>"$chain/src/README.md"
 git -C "$chain/src" add README.md
@@ -856,6 +943,69 @@ fi
 grep -q "no commits in $sha..$sha" "$emp/err3.txt" || bad "empty-range: missing empty-range note"
 rm -rf "$emp"
 say "ok empty-range"
+
+# bash32-empty-array: bash 3.2 with set -u treats "${arr[@]}" as unset when arr
+# is empty. A branch push leaves tag_args empty, so an unguarded expansion stops
+# every push from a stock macOS shell. Drop each guarded expansion, then any
+# array expansion left in scan-push is unguarded.
+b32=$(mktemp)
+sed -E 's/\$\{([A-Za-z_][A-Za-z0-9_]*)\[@\]\+"\$\{\1\[@\]\}"//g' "$root/hooks/scan-push" >"$b32"
+if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*\[[@*]\]\}' "$b32"; then
+  bad "bash32-empty-array: scan-push expands an array without the empty guard"
+fi
+rm -f "$b32"
+# When a bash 3.2 is on this machine, push through the hook with it on PATH,
+# the way git runs the hook on macOS. A clean branch and a clean annotated tag
+# must go through, and a leak in either must still be refused.
+bash32=""
+for cand in bash32 "${LEAKCHECK_BASH32:-}"; do
+  if [[ -n "$cand" ]] && command -v "$cand" >/dev/null 2>&1 \
+    && [[ "$("$cand" --version 2>/dev/null)" == *"version 3.2"* ]]; then
+    bash32=$(command -v "$cand")
+    break
+  fi
+done
+if [[ -n "$bash32" ]]; then
+  b32d=$(mktemp -d)
+  mkdir "$b32d/bin"
+  ln -s "$bash32" "$b32d/bin/bash"
+  git init -q --bare "$b32d/dest.git"
+  git init -q -b main "$b32d/src"
+  git_id "$b32d/src"
+  echo clean >"$b32d/src/README.md"
+  git -C "$b32d/src" add README.md
+  git -C "$b32d/src" commit -q -m clean
+  if ! PATH="$b32d/bin:$PATH" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push -q "$b32d/dest.git" HEAD:refs/heads/main >"$b32d/clean.txt" 2>&1; then
+    bad "bash32-empty-array: a clean branch push was refused under bash 3.2"
+    cat "$b32d/clean.txt" >&2
+  fi
+  git -C "$b32d/src" tag -a clean-tag -m 'clean tag'
+  if ! PATH="$b32d/bin:$PATH" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push -q "$b32d/dest.git" clean-tag >"$b32d/clean-tag.txt" 2>&1; then
+    bad "bash32-empty-array: a clean tag push was refused under bash 3.2"
+    cat "$b32d/clean-tag.txt" >&2
+  fi
+  token_line >>"$b32d/src/README.md"
+  git -C "$b32d/src" add README.md
+  git -C "$b32d/src" commit -q -m leak
+  set +e
+  PATH="$b32d/bin:$PATH" LEAKCHECK_DENYLIST="$empty" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push "$b32d/dest.git" HEAD:refs/heads/leak >"$b32d/leak.txt" 2>&1
+  b32_code=$?
+  set -e
+  [[ $b32_code -ne 0 ]] || bad "bash32-empty-array: a leak push was accepted under bash 3.2"
+  grep -q 'README\.md:[0-9][0-9]*:github-pat' "$b32d/leak.txt" || bad "bash32-empty-array: the leak push under bash 3.2 was not refused by the scan"
+  git -C "$b32d/src" reset -q --hard HEAD~1
+  git -C "$b32d/src" tag -a leak-tag -m "$(token_line)"
+  set +e
+  PATH="$b32d/bin:$PATH" LEAKCHECK_DENYLIST="$empty" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push "$b32d/dest.git" leak-tag >"$b32d/leak-tag.txt" 2>&1
+  b32_tag_code=$?
+  set -e
+  [[ $b32_tag_code -ne 0 ]] || bad "bash32-empty-array: a tag leak was accepted under bash 3.2"
+  grep -q 'tag:leak-tag:github-pat' "$b32d/leak-tag.txt" || bad "bash32-empty-array: the tag leak under bash 3.2 was not refused by the scan"
+  rm -rf "$b32d"
+else
+  say "skip bash32-empty-array pushes: no bash 3.2 on this machine"
+fi
+say "ok bash32-empty-array"
 
 if [[ $fail -ne 0 ]]; then
   say "hits:"

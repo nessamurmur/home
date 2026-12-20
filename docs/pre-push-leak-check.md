@@ -36,13 +36,25 @@ The hook prints one line per hit: `file:line:rule`.
 | `private-ipv4` | An RFC 1918 address, or an address in the 100.64/10 block. |
 | `tracker-id` | An uppercase project key, a hyphen, and digits, next to the word ticket, issue, fixes, closes, resolves, or linear. |
 | `session-marker` | A claude.ai link, or a cursor.com agents link. |
-| `private-checkout` | A tilde, then a directory name, then a directory named projects, in an added doc line or a commit message of this checkout. The public checkout is `~/code/home`. |
-| `decision-ledger` | An internal ledger reference in an added doc line or a commit message of this checkout: the two words for a decision record, or one capital letter, a hyphen, and digits. Remove the reference. |
+| `private-checkout` | A tilde, then a directory name, then a directory named projects, in an added doc line or a commit message of this repository. The public checkout is `~/code/home`. |
+| `decision-ledger` | An internal ledger reference in an added doc line or a commit message of this repository: the two words for a decision record, or one capital letter, a hyphen, and digits. Remove the reference. |
 | `denylist` | A whole word from your denylist, any case. A word is letters and digits, so an underscore ends it. Repeated spaces, tabs, or a line break inside a paragraph still match. |
 | `denylist-context` | A denylist term marked `context`. It matches inside backticks, or as a capitalized word after by, named, called, from, or via. |
 | A gitleaks rule id | A credential pattern from gitleaks defaults, such as `github-pat`. |
 
-The scan matches patterns and words. It does not judge meaning, so a phrase that is also ordinary writing can pass. In this checkout, added lines in a `.md` file or under `docs/`, and commit messages, are also checked for a private checkout path and an internal ledger reference. A push from another repository and a code file skip those two rules. Other judgment stays with the reader.
+The scan matches patterns and words. It does not judge meaning, so a phrase that is also ordinary writing can pass. In this repository, added lines in a `.md` file or under `docs/`, and commit messages, are also checked for a private checkout path and an internal ledger reference. A push from another repository and a code file skip those two rules. Other judgment stays with the reader.
+
+## Which repository those two rules apply to
+
+`bootstrap.sh` points Git at this repository's hook directory for every repository on the machine, so the hook decides at push time whether the repository being pushed is this one. It is this one when it holds a root commit of any branch in the checkout that holds `scan.sh`. No path is compared, so:
+
+- A separate clone of this repository runs the two rules, wherever it sits on disk. A fork runs them too, because it shares the root commit.
+- A repository you push from a symlinked path runs them. Git resolves the link, so the path you typed does not matter.
+- An independent repository nested inside the checkout does not run them. It has its own root commit.
+- A shallow clone of this repository does not run them. Its oldest commit is not the real root, so the push reads as another repository's and CI catches the text instead. Clone the full history.
+- If the checkout's history cannot be read, every push runs the two rules and the hook says so. A broken checkout blocks too much rather than too little.
+
+The same answer decides the `leakcheck/fixtures/` allowlist below.
 
 ## Add a denylist entry
 
@@ -72,7 +84,7 @@ paths = [
 ]
 ```
 
-`scan.sh` adds that path only when the source directory is this checkout. A `leakcheck/fixtures/` directory in another repository is scanned.
+`scan.sh` adds that path only for this repository, decided the same way as the two rules above. A `leakcheck/fixtures/` directory in another repository is scanned.
 
 ## Run the same check in CI
 
