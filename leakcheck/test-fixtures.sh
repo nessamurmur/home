@@ -944,6 +944,69 @@ grep -q "no commits in $sha..$sha" "$emp/err3.txt" || bad "empty-range: missing 
 rm -rf "$emp"
 say "ok empty-range"
 
+# bash32-empty-array: bash 3.2 with set -u treats "${arr[@]}" as unset when arr
+# is empty. A branch push leaves tag_args empty, so an unguarded expansion stops
+# every push from a stock macOS shell. Drop each guarded expansion, then any
+# array expansion left in scan-push is unguarded.
+b32=$(mktemp)
+sed -E 's/\$\{([A-Za-z_][A-Za-z0-9_]*)\[@\]\+"\$\{\1\[@\]\}"//g' "$root/hooks/scan-push" >"$b32"
+if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*\[[@*]\]\}' "$b32"; then
+  bad "bash32-empty-array: scan-push expands an array without the empty guard"
+fi
+rm -f "$b32"
+# When a bash 3.2 is on this machine, push through the hook with it on PATH,
+# the way git runs the hook on macOS. A clean branch and a clean annotated tag
+# must go through, and a leak in either must still be refused.
+bash32=""
+for cand in bash32 "${LEAKCHECK_BASH32:-}"; do
+  if [[ -n "$cand" ]] && command -v "$cand" >/dev/null 2>&1 \
+    && [[ "$("$cand" --version 2>/dev/null)" == *"version 3.2"* ]]; then
+    bash32=$(command -v "$cand")
+    break
+  fi
+done
+if [[ -n "$bash32" ]]; then
+  b32d=$(mktemp -d)
+  mkdir "$b32d/bin"
+  ln -s "$bash32" "$b32d/bin/bash"
+  git init -q --bare "$b32d/dest.git"
+  git init -q -b main "$b32d/src"
+  git_id "$b32d/src"
+  echo clean >"$b32d/src/README.md"
+  git -C "$b32d/src" add README.md
+  git -C "$b32d/src" commit -q -m clean
+  if ! PATH="$b32d/bin:$PATH" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push -q "$b32d/dest.git" HEAD:refs/heads/main >"$b32d/clean.txt" 2>&1; then
+    bad "bash32-empty-array: a clean branch push was refused under bash 3.2"
+    cat "$b32d/clean.txt" >&2
+  fi
+  git -C "$b32d/src" tag -a clean-tag -m 'clean tag'
+  if ! PATH="$b32d/bin:$PATH" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push -q "$b32d/dest.git" clean-tag >"$b32d/clean-tag.txt" 2>&1; then
+    bad "bash32-empty-array: a clean tag push was refused under bash 3.2"
+    cat "$b32d/clean-tag.txt" >&2
+  fi
+  token_line >>"$b32d/src/README.md"
+  git -C "$b32d/src" add README.md
+  git -C "$b32d/src" commit -q -m leak
+  set +e
+  PATH="$b32d/bin:$PATH" LEAKCHECK_DENYLIST="$empty" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push "$b32d/dest.git" HEAD:refs/heads/leak >"$b32d/leak.txt" 2>&1
+  b32_code=$?
+  set -e
+  [[ $b32_code -ne 0 ]] || bad "bash32-empty-array: a leak push was accepted under bash 3.2"
+  grep -q 'README\.md:[0-9][0-9]*:github-pat' "$b32d/leak.txt" || bad "bash32-empty-array: the leak push under bash 3.2 was not refused by the scan"
+  git -C "$b32d/src" reset -q --hard HEAD~1
+  git -C "$b32d/src" tag -a leak-tag -m "$(token_line)"
+  set +e
+  PATH="$b32d/bin:$PATH" LEAKCHECK_DENYLIST="$empty" git -C "$b32d/src" -c core.hooksPath="$root/hooks" push "$b32d/dest.git" leak-tag >"$b32d/leak-tag.txt" 2>&1
+  b32_tag_code=$?
+  set -e
+  [[ $b32_tag_code -ne 0 ]] || bad "bash32-empty-array: a tag leak was accepted under bash 3.2"
+  grep -q 'tag:leak-tag:github-pat' "$b32d/leak-tag.txt" || bad "bash32-empty-array: the tag leak under bash 3.2 was not refused by the scan"
+  rm -rf "$b32d"
+else
+  say "skip bash32-empty-array pushes: no bash 3.2 on this machine"
+fi
+say "ok bash32-empty-array"
+
 if [[ $fail -ne 0 ]]; then
   say "hits:"
   cat "$hits" >&2 || true

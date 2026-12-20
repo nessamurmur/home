@@ -13,3 +13,4 @@
 - `verify.sh commands` checks that a doc which shows the sparse clone uses the same URL, destination, and sparse-checkout path as `bootstrap.sh`. The error says to copy those three from `bootstrap.sh`.
 - GitHub Actions `run` scripts take event values from `env`. `leakcheck/check-actions.sh` rejects a GitHub expression inside `run`.
 - The leak check recognizes this repository by a root commit instead of by its path, so a push from a separate clone or through a symlink is held to those two rules, and a repository nested inside the checkout is not. An added doc file whose name is not ASCII is read under its own name. If the checkout's history cannot be read, every push runs those two rules and the hook says so.
+- The pre-push hook no longer stops a branch push on the bash 3.2 that macOS ships with `tag_args[@]: unbound variable`.
